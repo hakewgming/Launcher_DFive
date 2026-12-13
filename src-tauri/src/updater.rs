@@ -1,0 +1,225 @@
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Emitter};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressPayload {
+    pub stage: String, // "checking" | "downloading" | "verifying" | "done" | "error"
+    pub progress: f64, // 0.0 - 100.0
+    pub message: String,
+    pub current_file: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CdnManifestFile {
+    pub path: String,
+    pub url: String,
+    pub sha256: Option<String>,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CdnManifest {
+    pub version: String,
+    pub files: Vec<CdnManifestFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    assets: Vec<GitHubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+fn emit_progress(app: &AppHandle, stage: &str, progress: f64, message: &str, file: Option<String>) {
+    let _ = app.emit(
+        "update-progress",
+        UpdateProgressPayload {
+            stage: stage.to_string(),
+            progress,
+            message: message.to_string(),
+            current_file: file,
+        },
+    );
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    Ok(hex::encode(hasher.finalize()))
+}
+
+async fn download_to_file(
+    client: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    app: &AppHandle,
+    file_label: &str,
+    base_pct: f64,
+    span_pct: f64,
+) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Không thể tạo thư mục: {e}"))?;
+    }
+
+    let resp = client
+        .get(url)
+        .header("User-Agent", "DFive-Launcher/1.0")
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi kết nối tải {file_label}: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {} khi tải {}", resp.status(), file_label));
+    }
+
+    let total = resp.content_length().unwrap_or(0);
+    let mut downloaded = 0u64;
+    let mut file = fs::File::create(dest).map_err(|e| format!("Không thể ghi file: {e}"))?;
+    let mut stream = resp.bytes_stream();
+
+    while let Some(chunk) = stream.next().await {
+        let data = chunk.map_err(|e| format!("Lỗi luồng dữ liệu: {e}"))?;
+        file.write_all(&data)
+            .map_err(|e| format!("Lỗi ghi dữ liệu: {e}"))?;
+        downloaded += data.len() as u64;
+
+        let pct = if total > 0 {
+            base_pct + (downloaded as f64 / total as f64) * span_pct
+        } else {
+            base_pct + span_pct * 0.5
+        };
+
+        emit_progress(
+            app,
+            "downloading",
+            pct.min(99.0),
+            &format!("Đang tải {file_label}..."),
+            Some(file_label.to_string()),
+        );
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn run_auto_update(
+    app: AppHandle,
+    mode: String,
+    updater_url: String,
+    install_dir: String,
+) -> Result<String, String> {
+    emit_progress(&app, "checking", 5.0, "Đang kiểm tra bản cập nhật...", None);
+
+    let client = reqwest::Client::builder()
+        .user_agent("DFive-Launcher/1.0")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let target_root = PathBuf::from(&install_dir);
+    fs::create_dir_all(&target_root).map_err(|e| e.to_string())?;
+
+    if mode == "cdn" {
+        let resp = client
+            .get(&updater_url)
+            .send()
+            .await
+            .map_err(|e| format!("Không thể tải manifest từ CDN: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("CDN trả về mã lỗi {}", resp.status()));
+        }
+
+        let manifest: CdnManifest = resp
+            .json()
+            .await
+            .map_err(|e| format!("Manifest JSON không hợp lệ: {e}"))?;
+
+        let total_files = manifest.files.len().max(1);
+        let mut updated_count = 0usize;
+
+        for (idx, item) in manifest.files.iter().enumerate() {
+            let dest = target_root.join(&item.path);
+            let needs_download = if dest.exists() {
+                if let Some(ref expected) = item.sha256 {
+                    sha256_file(&dest).map(|h| !h.eq_ignore_ascii_case(expected)).unwrap_or(true)
+                } else {
+                    false
+                }
+            } else {
+                true
+            };
+
+            let base_pct = 10.0 + (idx as f64 / total_files as f64) * 85.0;
+            let span_pct = 85.0 / total_files as f64;
+
+            if needs_download {
+                download_to_file(&client, &item.url, &dest, &app, &item.path, base_pct, span_pct)
+                    .await?;
+                updated_count += 1;
+            }
+        }
+
+        emit_progress(&app, "done", 100.0, "Client đã được cập nhật mới nhất!", None);
+        return Ok(format!(
+            "Đã đồng bộ phiên bản {} ({} tệp cập nhật).",
+            manifest.version, updated_count
+        ));
+    }
+
+    // Default: GitHub Releases mode
+    let resp = client
+        .get(&updater_url)
+        .send()
+        .await
+        .map_err(|e| format!("Không thể kết nối GitHub Releases: {e}"))?;
+
+    if !resp.status().is_success() {
+        emit_progress(&app, "done", 100.0, "Chưa có bản phát hành mới trên GitHub.", None);
+        return Ok("Chưa có release mới (đang dùng bản hiện tại).".to_string());
+    }
+
+    let release: GitHubRelease = resp
+        .json()
+        .await
+        .map_err(|e| format!("Không thể đọc dữ liệu GitHub Release: {e}"))?;
+
+    let version_file = target_root.join(".dfive_version");
+    let current_ver = fs::read_to_string(&version_file).unwrap_or_default();
+
+    if current_ver.trim() == release.tag_name.trim() {
+        emit_progress(&app, "done", 100.0, "Bạn đang ở phiên bản mới nhất!", None);
+        return Ok(format!("Phiên bản {} đã là mới nhất.", release.tag_name));
+    }
+
+    if let Some(asset) = release.assets.first() {
+        let dest = target_root.join(&asset.name);
+        download_to_file(
+            &client,
+            &asset.browser_download_url,
+            &dest,
+            &app,
+            &asset.name,
+            15.0,
+            80.0,
+        )
+        .await?;
+    }
+
+    let _ = fs::write(&version_file, &release.tag_name);
+    emit_progress(&app, "done", 100.0, "Cập nhật hoàn tất!", None);
+    Ok(format!("Đã cập nhật lên phiên bản {}.", release.tag_name))
+}
