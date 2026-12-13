@@ -58,10 +58,10 @@ fn detect_framework(resources_dir: &Path) -> Option<String> {
     if !resources_dir.exists() {
         return None;
     }
-    let checks = [
-        ("QBX (Qbox)", ["[qbx]/qbx_core", "qbx_core"]),
-        ("QBCore", ["[qb]/qb-core", "qb-core"]),
-        ("ESX Legacy", ["[esx]/es_extended", "[esx]/esx_core", "es_extended"]),
+    let checks: [(&str, &[&str]); 3] = [
+        ("QBX (Qbox)", &["[qbx]/qbx_core", "qbx_core"]),
+        ("QBCore", &["[qb]/qb-core", "qb-core"]),
+        ("ESX Legacy", &["[esx]/es_extended", "[esx]/esx_core", "es_extended"]),
     ];
     for (name, paths) in checks {
         for rel in paths {
