@@ -6,16 +6,40 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::net::UdpSocket;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::System;
 use tauri::{AppHandle, Emitter};
 use zip::ZipArchive;
+
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(&nc) = chars.peek() {
+                    chars.next();
+                    if nc.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 #[derive(Clone)]
 pub struct FxServerState {
     pub child: Arc<Mutex<Option<Child>>>,
     pub logs: Arc<Mutex<Vec<String>>>,
     pub started_at: Arc<Mutex<Option<Instant>>>,
+    pub rcon_password: Arc<Mutex<String>>,
+    pub server_port: Arc<Mutex<u16>>,
 }
 
 impl FxServerState {
@@ -24,12 +48,15 @@ impl FxServerState {
             child: Arc::new(Mutex::new(None)),
             logs: Arc::new(Mutex::new(Vec::new())),
             started_at: Arc::new(Mutex::new(None)),
+            rcon_password: Arc::new(Mutex::new(String::new())),
+            server_port: Arc::new(Mutex::new(30120)),
         }
     }
 
     pub fn push_log(&self, line: String) {
+        let clean = strip_ansi(&line);
         if let Ok(mut guard) = self.logs.lock() {
-            guard.push(line);
+            guard.push(clean);
             if guard.len() > 500 {
                 let drain_n = guard.len() - 500;
                 guard.drain(0..drain_n);
@@ -65,17 +92,59 @@ impl FxServerState {
             .unwrap_or(0)
     }
 
-    pub fn send_command(&self, command: &str) -> Result<(), String> {
+    /// Sends a command to FXServer via native UDP RCON first (100% reliable on Windows),
+    /// falling back to CRLF piped stdin if RCON is unavailable.
+    pub fn send_command(&self, command: &str) -> Result<String, String> {
+        let clean_cmd = command.trim();
+        if clean_cmd.is_empty() {
+            return Err("Lệnh trống.".to_string());
+        }
+        if !self.is_running() {
+            return Err("FXServer chưa chạy.".to_string());
+        }
+
+        self.push_log(format!("> {clean_cmd}"));
+
+        // 1. Try native FXServer UDP RCON on 127.0.0.1:<port>
+        let pass = self.rcon_password.lock().map(|g| g.clone()).unwrap_or_default();
+        let port = self.server_port.lock().map(|g| *g).unwrap_or(30120);
+
+        if !pass.is_empty() {
+            if let Ok(sock) = UdpSocket::bind("127.0.0.1:0") {
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(1200)));
+                let mut packet = vec![0xff, 0xff, 0xff, 0xff];
+                packet.extend_from_slice(format!("rcon {pass} {clean_cmd}").as_bytes());
+                if sock.send_to(&packet, format!("127.0.0.1:{port}")).is_ok() {
+                    let mut buf = [0u8; 8192];
+                    if let Ok((n, _)) = sock.recv_from(&mut buf) {
+                        let raw = String::from_utf8_lossy(&buf[..n]).to_string();
+                        let stripped = strip_ansi(
+                            raw.trim_start_matches('\u{fffd}')
+                                .trim_start_matches("print\n")
+                                .trim(),
+                        );
+                        if !stripped.is_empty() {
+                            for line in stripped.lines() {
+                                self.push_log(line.to_string());
+                            }
+                            return Ok(stripped);
+                        }
+                        return Ok(format!("Đã thực thi lệnh: {clean_cmd}"));
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: write CRLF to piped stdin
         let mut guard = self.child.lock().map_err(|e| e.to_string())?;
         if let Some(ref mut child) = *guard {
             if let Some(ref mut stdin) = child.stdin {
-                writeln!(stdin, "{}", command.trim()).map_err(|e| e.to_string())?;
+                write!(stdin, "{clean_cmd}\r\n").map_err(|e| e.to_string())?;
                 stdin.flush().map_err(|e| e.to_string())?;
-                self.push_log(format!("> {}", command.trim()));
-                return Ok(());
+                return Ok(format!("Đã gửi lệnh: {clean_cmd}"));
             }
         }
-        Err("FXServer chưa chạy.".to_string())
+        Err("Không thể gửi lệnh tới FXServer.".to_string())
     }
 
     pub fn stop_process(&self) -> String {
@@ -153,9 +222,10 @@ fn emit_fx_progress(app: &AppHandle, stage: &str, progress: f64, message: &str) 
 }
 
 fn emit_fx_log(app: Option<&AppHandle>, state: &FxServerState, line: &str) {
-    state.push_log(line.to_string());
+    let clean = strip_ansi(line);
+    state.push_log(clean.clone());
     if let Some(a) = app {
-        let _ = a.emit("fxserver-log", line.to_string());
+        let _ = a.emit("fxserver-log", clean);
     }
 }
 
@@ -178,31 +248,34 @@ pub fn detect_framework(resources_dir: &Path) -> Option<String> {
     None
 }
 
-pub fn list_top_resources(resources_dir: &Path) -> Vec<String> {
-    let mut items = Vec::new();
-    if let Ok(entries) = fs::read_dir(resources_dir) {
+fn scan_real_resources_recursive(dir: &Path, depth: u8, out: &mut Vec<String>) {
+    if depth > 4 || !dir.exists() {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
-            if entry.path().is_dir() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with('[') {
-                    if let Ok(sub_entries) = fs::read_dir(entry.path()) {
-                        for sub in sub_entries.flatten() {
-                            if sub.path().is_dir() {
-                                items.push(format!(
-                                    "{}/{}",
-                                    name,
-                                    sub.file_name().to_string_lossy()
-                                ));
-                            }
-                        }
-                    }
-                } else {
-                    items.push(name);
-                }
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || name == "node_modules" || name == "txData" {
+                continue;
+            }
+            if path.join("fxmanifest.lua").exists() || path.join("__resource.lua").exists() {
+                out.push(name);
+            } else {
+                scan_real_resources_recursive(&path, depth + 1, out);
             }
         }
     }
+}
+
+pub fn list_top_resources(resources_dir: &Path) -> Vec<String> {
+    let mut items = Vec::new();
+    scan_real_resources_recursive(resources_dir, 0, &mut items);
     items.sort();
+    items.dedup();
     items
 }
 
@@ -696,10 +769,24 @@ pub fn spawn_fxserver_internal(
         }
     }
 
+    let rcon_secret = format!(
+        "dfive_rcon_{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(123456)
+    );
+    if let Ok(mut pass_guard) = state.rcon_password.lock() {
+        *pass_guard = rcon_secret.clone();
+    }
+
     let mut child = Command::new(&exe)
         .current_dir(&root)
         .arg("+exec")
         .arg("server.cfg")
+        .arg("+set")
+        .arg("rcon_password")
+        .arg(&rcon_secret)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -735,7 +822,7 @@ pub fn spawn_fxserver_internal(
     emit_fx_log(
         app.as_ref(),
         state,
-        "[DFive Admin] Đã khởi động FXServer (Dual Fate Roleplay)...",
+        "[DFive Admin] Đã khởi động FXServer (RCON local đã bật)...",
     );
     Ok("Đã khởi động FXServer thành công.".to_string())
 }
@@ -763,7 +850,7 @@ pub fn stop_fxserver(
 pub fn send_fxserver_command(
     state: tauri::State<'_, FxServerState>,
     command: String,
-) -> Result<(), String> {
+) -> Result<String, String> {
     state.send_command(&command)
 }
 
