@@ -1,25 +1,34 @@
 import { useState, type FormEvent } from "react";
-import { Loader2, Lock, User, X } from "lucide-react";
-import { LAUNCHER_CONFIG } from "@/config/launcher.config";
+import { Loader2, Lock, User, UserPlus, X } from "lucide-react";
 import { getTranslations } from "@/i18n/translations";
-import { loginWithCredentials, saveSession } from "@/services/authApi";
+import {
+  loginWithCredentials,
+  registerWithCredentials,
+  saveSession,
+} from "@/services/authApi";
 import type { Language, UserProfile } from "@/types/launcher";
 
 interface LoginModalProps {
   language: Language;
+  authApiUrl: string;
   onSuccess: (user: UserProfile) => void;
   onClose: () => void;
 }
 
-export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
+export function LoginModal({
+  language,
+  authApiUrl,
+  onSuccess,
+  onClose,
+}: LoginModalProps) {
   const t = getTranslations(language);
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const isDemoMode = !LAUNCHER_CONFIG.authApi.baseUrl.trim();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -31,7 +40,15 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
     setLoading(true);
     setError(null);
     try {
-      const user = await loginWithCredentials(username, password);
+      const user =
+        mode === "login"
+          ? await loginWithCredentials(username, password, authApiUrl)
+          : await registerWithCredentials(
+              username,
+              password,
+              displayName,
+              authApiUrl
+            );
       saveSession(user, remember);
       onSuccess(user);
     } catch (err) {
@@ -62,7 +79,9 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
               className="login-brand-icon"
             />
             <div>
-              <h2 style={{ fontSize: 19, fontWeight: 700 }}>{t.auth.title}</h2>
+              <h2 style={{ fontSize: 19, fontWeight: 700 }}>
+                {mode === "login" ? t.auth.titleLogin : t.auth.titleRegister}
+              </h2>
               <p
                 style={{
                   fontSize: 12,
@@ -85,7 +104,30 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
           </button>
         </div>
 
-        {isDemoMode && <div className="demo-hint-box">{t.auth.demoHint}</div>}
+        <div className="segmented-control" style={{ width: "100%" }}>
+          <button
+            type="button"
+            className={`segmented-btn ${mode === "login" ? "active" : ""}`}
+            style={{ flex: 1 }}
+            onClick={() => {
+              setMode("login");
+              setError(null);
+            }}
+          >
+            {t.auth.loginTab}
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${mode === "register" ? "active" : ""}`}
+            style={{ flex: 1 }}
+            onClick={() => {
+              setMode("register");
+              setError(null);
+            }}
+          >
+            {t.auth.registerTab}
+          </button>
+        </div>
 
         <div className="field-group">
           <label className="field-label-row" htmlFor="dfive-username">
@@ -103,6 +145,24 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
             autoFocus
           />
         </div>
+
+        {mode === "register" && (
+          <div className="field-group">
+            <label className="field-label-row" htmlFor="dfive-displayname">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <UserPlus size={13} /> {t.auth.displayNameLabel}
+              </span>
+            </label>
+            <input
+              id="dfive-displayname"
+              type="text"
+              className="glass-input"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={t.auth.displayNamePlaceholder}
+            />
+          </div>
+        )}
 
         <div className="field-group">
           <label className="field-label-row" htmlFor="dfive-password">
@@ -149,7 +209,9 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
           disabled={loading}
         >
           {loading ? <Loader2 size={16} className="spin" /> : null}
-          <span>{t.auth.submit}</span>
+          <span>
+            {mode === "login" ? t.auth.submitLogin : t.auth.submitRegister}
+          </span>
         </button>
       </form>
     </div>

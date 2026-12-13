@@ -47,15 +47,27 @@ export function HeroSection({
     <section className="hero-content">
       <div className="hero-badges-row">
         <div className="live-server-pill glass-pill">
-          <span className="pulse-dot" />
+          <span
+            className="pulse-dot"
+            style={
+              serverStatus.online
+                ? undefined
+                : { background: "#ef4444", boxShadow: "none", animation: "none" }
+            }
+          />
           <Users size={14} />
           <span>
-            {serverStatus.players}/{serverStatus.maxPlayers}{" "}
-            {t.hero.playersOnline}
+            {serverStatus.online
+              ? `${serverStatus.players}/${serverStatus.maxPlayers} ${t.hero.playersOnline}`
+              : t.hero.serverOffline}
           </span>
-          <span className="live-divider" />
-          <Zap size={13} color="#ffb347" />
-          <span>{serverStatus.ping}ms</span>
+          {serverStatus.online && (
+            <>
+              <span className="live-divider" />
+              <Zap size={13} color="#ffb347" />
+              <span>{serverStatus.ping}ms</span>
+            </>
+          )}
         </div>
 
         <span className="hero-category-badge">{badgeText}</span>
