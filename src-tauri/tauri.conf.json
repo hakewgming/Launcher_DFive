@@ -41,8 +41,10 @@
     ],
     "windows": {
       "nsis": {
+        "installMode": "currentUser",
         "displayLanguageSelector": false,
-        "languages": ["Vietnamese", "English"]
+        "languages": ["Vietnamese", "English"],
+        "installerHooks": "nsis/hooks.nsh"
       }
     }
   }

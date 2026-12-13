@@ -1,5 +1,7 @@
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import type {
+  FxInstallProgress,
+  FxServerStatusInfo,
   LauncherSettings,
   ServerStatus,
   UpdateProgress,
@@ -9,18 +11,30 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-const DEFAULT_SETTINGS: LauncherSettings = {
+export const DEFAULT_SETTINGS: LauncherSettings = {
   gtaPath: "",
   clientPath: "C:\\Users\\Player\\AppData\\Local\\DFive",
+  fxServerPath: "C:\\Users\\Player\\AppData\\Local\\DFive\\DFive.server",
+  serverHost: LAUNCHER_CONFIG.mainServer.host,
+  serverPort: LAUNCHER_CONFIG.mainServer.port,
+  authApiUrl: LAUNCHER_CONFIG.authApi.baseUrl,
   launchArgs: "-windowed",
   language: "vi",
   discordRpcEnabled: true,
   updaterMode: LAUNCHER_CONFIG.updater.defaultMode,
   updaterUrl: LAUNCHER_CONFIG.updater.githubReleasesUrl,
   autoUpdateOnPlay: true,
+  serverLicenseKey: "",
+  mysqlConnectionString: "mysql://root@localhost/dfive?charset=utf8mb4",
 };
 
-const WEB_SETTINGS_KEY = "dfive_launcher_settings_web";
+const WEB_SETTINGS_KEY = "dfive_launcher_settings_v2";
+
+export async function bootstrapWorkspace(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("bootstrap_workspace");
+}
 
 export async function loadSettings(): Promise<LauncherSettings> {
   if (isTauriRuntime()) {
@@ -49,73 +63,58 @@ export async function detectGtaPath(): Promise<{
   path: string | null;
   source: string | null;
 }> {
-  if (isTauriRuntime()) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke("detect_gta_path");
+  if (!isTauriRuntime()) {
+    return { found: false, path: null, source: null };
   }
-  return {
-    found: true,
-    path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto V",
-    source: "Steam (Preview)",
-  };
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("detect_gta_path");
 }
 
 export async function validateGtaPath(path: string): Promise<boolean> {
-  if (!path.trim()) return false;
-  if (isTauriRuntime()) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<boolean>("validate_gta_path", { path });
-  }
-  return path.toLowerCase().includes("grand theft auto") || path.toLowerCase().includes("gtav");
+  if (!path.trim() || !isTauriRuntime()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("validate_gta_path", { path });
 }
 
 export async function pickFolderDialog(title: string): Promise<string | null> {
-  if (isTauriRuntime()) {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const selected = await open({ directory: true, multiple: false, title });
-    return typeof selected === "string" ? selected : null;
-  }
-  return null;
+  if (!isTauriRuntime()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({ directory: true, multiple: false, title });
+  return typeof selected === "string" ? selected : null;
 }
 
 export async function clearClientCache(clientPath: string): Promise<{
   clearedBytes: number;
   clearedFolders: string[];
 }> {
-  if (isTauriRuntime()) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke("clear_client_cache", { clientPath });
+  if (!isTauriRuntime()) {
+    return { clearedBytes: 0, clearedFolders: [] };
   }
-  await new Promise((r) => setTimeout(r, 400));
-  return {
-    clearedBytes: 184 * 1024 * 1024,
-    clearedFolders: ["DFive.app/data/cache", "DFive.app/data/server-cache"],
-  };
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("clear_client_cache", { clientPath });
 }
 
-export async function fetchServerStatus(): Promise<ServerStatus> {
-  const { host, port, name, demoFallbackPlayers, demoFallbackMaxPlayers, demoFallbackPing } =
-    LAUNCHER_CONFIG.mainServer;
-
+/** Real server query only — returns offline when unreachable (no fake demo numbers) */
+export async function fetchServerStatus(
+  host: string,
+  port: number
+): Promise<ServerStatus> {
   if (isTauriRuntime()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const status = await invoke<ServerStatus>("fetch_server_status", { host, port });
-      if (status.online) return status;
+      return await invoke<ServerStatus>("fetch_server_status", { host, port });
     } catch {
-      // fallback below
+      // fall through to offline state
     }
   }
 
-  // Graceful preview fallback when server is local/unconfigured
   return {
-    online: true,
-    players: demoFallbackPlayers,
-    maxPlayers: demoFallbackMaxPlayers,
-    ping: demoFallbackPing,
-    hostname: name,
+    online: false,
+    players: 0,
+    maxPlayers: LAUNCHER_CONFIG.mainServer.maxPlayers,
+    ping: 0,
+    hostname: LAUNCHER_CONFIG.mainServer.name,
     mapname: "Los Santos",
-    isDemoFallback: true,
   };
 }
 
@@ -125,66 +124,49 @@ export async function runAutoUpdate(
   installDir: string,
   onProgress: (p: UpdateProgress) => void
 ): Promise<string> {
-  if (isTauriRuntime()) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const { listen } = await import("@tauri-apps/api/event");
-    const unlisten = await listen<UpdateProgress>("update-progress", (ev) => {
-      onProgress(ev.payload);
+  if (!isTauriRuntime()) {
+    throw new Error("Auto-Updater chỉ hoạt động trên ứng dụng Desktop DFive.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<UpdateProgress>("update-progress", (ev) => {
+    onProgress(ev.payload);
+  });
+  try {
+    return await invoke<string>("run_auto_update", {
+      mode,
+      updaterUrl,
+      installDir,
     });
-    try {
-      const msg = await invoke<string>("run_auto_update", {
-        mode,
-        updaterUrl,
-        installDir,
-      });
-      return msg;
-    } finally {
-      unlisten();
-    }
+  } finally {
+    unlisten();
   }
-
-  // Smooth simulated progress in browser preview mode
-  const steps: UpdateProgress[] = [
-    { stage: "checking", progress: 12, message: "Đang kiểm tra manifest..." },
-    { stage: "downloading", progress: 38, message: "Đang tải dfive-client-core.pak...", currentFile: "dfive-client-core.pak" },
-    { stage: "downloading", progress: 74, message: "Đang tải tuning-pack-v2.4.rpf...", currentFile: "tuning-pack-v2.4.rpf" },
-    { stage: "verifying", progress: 92, message: "Đang xác thực SHA-256..." },
-    { stage: "done", progress: 100, message: "Client đã sẵn sàng!" },
-  ];
-
-  for (const step of steps) {
-    onProgress(step);
-    await new Promise((r) => setTimeout(r, 380));
-  }
-  return "Client đã được cập nhật mới nhất.";
 }
 
 export async function launchGame(params: {
   gtaPath: string;
   clientPath: string;
+  serverHost: string;
+  serverPort: number;
   launchArgs: string;
   username?: string;
   authToken?: string;
 }): Promise<string> {
-  const { host, port, protocol } = LAUNCHER_CONFIG.mainServer;
-  const serverAddress = `${host}:${port}`;
-
-  if (isTauriRuntime()) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string>("launch_game", {
-      req: {
-        gtaPath: params.gtaPath,
-        clientPath: params.clientPath,
-        serverAddress,
-        launchArgs: params.launchArgs,
-        username: params.username ?? null,
-        authToken: params.authToken ?? null,
-        protocol,
-      },
-    });
+  if (!isTauriRuntime()) {
+    throw new Error("Vui lòng chạy từ ứng dụng Desktop DFive Launcher (.exe).");
   }
-
-  return `[Preview] Đã gọi ${protocol}://connect/${serverAddress} cho ${params.username ?? "Player"}`;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("launch_game", {
+    req: {
+      gtaPath: params.gtaPath,
+      clientPath: params.clientPath,
+      serverAddress: `${params.serverHost}:${params.serverPort}`,
+      launchArgs: params.launchArgs,
+      username: params.username ?? null,
+      authToken: params.authToken ?? null,
+      protocol: LAUNCHER_CONFIG.mainServer.protocol,
+    },
+  });
 }
 
 export async function updateDiscordPresence(
@@ -202,8 +184,118 @@ export async function updateDiscordPresence(
       enabled,
     });
   } catch {
-    // Discord RPC is optional; never block UI
+    // optional
   }
+}
+
+/* ================= Local FXServer & Framework Manager ================= */
+
+export async function getFxServerStatus(
+  serverDir: string
+): Promise<FxServerStatusInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      serverDir,
+      runtimeInstalled: false,
+      configExists: false,
+      running: false,
+      installedResources: [],
+      detectedFramework: null,
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<FxServerStatusInfo>("get_fxserver_status", { serverDir });
+}
+
+export async function installFxServerRuntime(
+  serverDir: string,
+  onProgress: (p: FxInstallProgress) => void
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Cài đặt FXServer chỉ hoạt động trên bản Desktop Windows.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<FxInstallProgress>("fxserver-progress", (ev) =>
+    onProgress(ev.payload)
+  );
+  try {
+    return await invoke<string>("install_fxserver_runtime", { serverDir });
+  } finally {
+    unlisten();
+  }
+}
+
+export async function installFramework(params: {
+  serverDir: string;
+  framework: "qbcore" | "qbx" | "esx" | "custom";
+  customRepoUrl?: string;
+  serverName: string;
+  maxPlayers: number;
+  licenseKey: string;
+  mysqlConnectionString: string;
+  onProgress: (p: FxInstallProgress) => void;
+}): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Cài đặt Framework chỉ hoạt động trên bản Desktop Windows.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<FxInstallProgress>("fxserver-progress", (ev) =>
+    params.onProgress(ev.payload)
+  );
+  try {
+    return await invoke<string>("install_framework", {
+      serverDir: params.serverDir,
+      framework: params.framework,
+      customRepoUrl: params.customRepoUrl ?? null,
+      serverName: params.serverName,
+      maxPlayers: params.maxPlayers,
+      licenseKey: params.licenseKey,
+      mysqlConnectionString: params.mysqlConnectionString,
+    });
+  } finally {
+    unlisten();
+  }
+}
+
+export async function importLocalResources(
+  sourceDir: string,
+  serverDir: string
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Nhập thư mục source chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("import_local_resources", { sourceDir, serverDir });
+}
+
+export async function startFxServer(serverDir: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Khởi động FXServer chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("start_fxserver", { serverDir });
+}
+
+export async function stopFxServer(): Promise<string> {
+  if (!isTauriRuntime()) return "";
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("stop_fxserver");
+}
+
+export async function sendFxServerCommand(command: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("send_fxserver_command", { command });
+}
+
+export async function listenFxServerLogs(
+  onLog: (line: string) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<string>("fxserver-log", (ev) => onLog(ev.payload));
 }
 
 export async function windowMinimize(): Promise<void> {

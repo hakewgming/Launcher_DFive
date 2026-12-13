@@ -7,7 +7,9 @@ import {
 import { getTranslations } from "@/i18n/translations";
 import { clearSession, loadSavedSession } from "@/services/authApi";
 import {
+  bootstrapWorkspace,
   clearClientCache,
+  DEFAULT_SETTINGS,
   detectGtaPath,
   fetchServerStatus,
   launchGame,
@@ -29,6 +31,7 @@ import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
 import { LoginModal } from "@/components/LoginModal";
+import { ServerOverlay } from "@/components/ServerOverlay";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
@@ -38,26 +41,18 @@ export default function App() {
   const [activeFeedId, setActiveFeedId] = useState<string>(
     HERO_FEED_ITEMS[0].id
   );
-  const [settings, setSettings] = useState<LauncherSettings>({
-    gtaPath: "",
-    clientPath: "C:\\Users\\Player\\AppData\\Local\\DFive",
-    launchArgs: "-windowed",
-    language: "vi",
-    discordRpcEnabled: true,
-    updaterMode: LAUNCHER_CONFIG.updater.defaultMode,
-    updaterUrl: LAUNCHER_CONFIG.updater.githubReleasesUrl,
-    autoUpdateOnPlay: true,
-  });
+  const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
   const [serverStatus, setServerStatus] = useState<ServerStatus>({
-    online: true,
-    players: LAUNCHER_CONFIG.mainServer.demoFallbackPlayers,
-    maxPlayers: LAUNCHER_CONFIG.mainServer.demoFallbackMaxPlayers,
-    ping: LAUNCHER_CONFIG.mainServer.demoFallbackPing,
+    online: false,
+    players: 0,
+    maxPlayers: LAUNCHER_CONFIG.mainServer.maxPlayers,
+    ping: 0,
     hostname: LAUNCHER_CONFIG.mainServer.name,
     mapname: "Los Santos",
-    isDemoFallback: true,
   });
-  const [user, setUser] = useState<UserProfile | null>(() => loadSavedSession());
+  const [user, setUser] = useState<UserProfile | null>(() =>
+    loadSavedSession()
+  );
   const [loginOpen, setLoginOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     INITIAL_NOTIFICATIONS
@@ -77,12 +72,13 @@ export default function App() {
     setToast(message);
     window.setTimeout(() => {
       setToast((prev) => (prev === message ? null : prev));
-    }, 3600);
+    }, 4200);
   }, []);
 
-  // Load saved settings & auto-detect GTA V on startup
+  // Bootstrap local DFive workspace folders & load saved settings on startup
   useEffect(() => {
     void (async () => {
+      await bootstrapWorkspace();
       const loaded = await loadSettings();
       if (!loaded.gtaPath) {
         const detected = await detectGtaPath();
@@ -95,24 +91,33 @@ export default function App() {
     })();
   }, []);
 
-  // Poll main server live status every 15 seconds
+  // Poll real live main server status every 10 seconds
   useEffect(() => {
     const refresh = () => {
-      void fetchServerStatus().then(setServerStatus);
+      void fetchServerStatus(settings.serverHost, settings.serverPort).then(
+        setServerStatus
+      );
     };
     refresh();
-    const timer = window.setInterval(refresh, 15000);
+    const timer = window.setInterval(refresh, 10000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [settings.serverHost, settings.serverPort]);
 
   // Sync Discord Rich Presence
   useEffect(() => {
     void updateDiscordPresence(
       settings.discordRpcEnabled,
       LAUNCHER_CONFIG.mainServer.name,
-      `${serverStatus.players}/${serverStatus.maxPlayers} online • Launcher`
+      serverStatus.online
+        ? `${serverStatus.players}/${serverStatus.maxPlayers} online • Launcher`
+        : "DFive Launcher • Ready"
     );
-  }, [settings.discordRpcEnabled, serverStatus.players, serverStatus.maxPlayers]);
+  }, [
+    settings.discordRpcEnabled,
+    serverStatus.online,
+    serverStatus.players,
+    serverStatus.maxPlayers,
+  ]);
 
   // ESC closes overlays/modals
   useEffect(() => {
@@ -145,6 +150,14 @@ export default function App() {
     await saveSettings(next);
     setActiveTab("home");
     showToast(getTranslations(next.language).settings.savedToast);
+  };
+
+  const handlePartialSettingsUpdate = (partial: Partial<LauncherSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...partial };
+      void saveSettings(next);
+      return next;
+    });
   };
 
   const handleClearCache = async () => {
@@ -215,6 +228,8 @@ export default function App() {
       const result = await launchGame({
         gtaPath: settings.gtaPath,
         clientPath: settings.clientPath,
+        serverHost: settings.serverHost,
+        serverPort: settings.serverPort,
         launchArgs: settings.launchArgs,
         username: user.username,
         authToken: user.token,
@@ -299,6 +314,16 @@ export default function App() {
       />
 
       {/* Glassmorphic Overlays */}
+      {activeTab === "server" && (
+        <ServerOverlay
+          language={settings.language}
+          settings={settings}
+          onUpdateSettings={handlePartialSettingsUpdate}
+          onClose={() => setActiveTab("home")}
+          onToast={showToast}
+        />
+      )}
+
       {activeTab === "updates" && (
         <UpdatesOverlay
           language={settings.language}
@@ -326,6 +351,7 @@ export default function App() {
       {loginOpen && (
         <LoginModal
           language={settings.language}
+          authApiUrl={settings.authApiUrl}
           onSuccess={(loggedIn) => {
             setUser(loggedIn);
             setLoginOpen(false);

@@ -12,12 +12,10 @@ export const LAUNCHER_CONFIG = {
   /** Main Direct Connect server (no public server browser) */
   mainServer: {
     name: "Dual Fate Roleplay • DFive",
-    host: "127.0.0.1", // Change to your server IP or domain (e.g. play.dfive.vn)
+    host: "127.0.0.1",
     port: 30120,
+    maxPlayers: 200,
     protocol: "dfive" as const,
-    demoFallbackPlayers: 142,
-    demoFallbackMaxPlayers: 200,
-    demoFallbackPing: 18,
   },
 
   /**

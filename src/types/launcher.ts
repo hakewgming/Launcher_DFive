@@ -1,16 +1,22 @@
 export type Language = "vi" | "en";
 
-export type NavTab = "home" | "updates" | "settings";
+export type NavTab = "home" | "server" | "updates" | "settings";
 
 export interface LauncherSettings {
   gtaPath: string;
   clientPath: string;
+  fxServerPath: string;
+  serverHost: string;
+  serverPort: number;
+  authApiUrl: string;
   launchArgs: string;
   language: Language;
   discordRpcEnabled: boolean;
   updaterMode: "github" | "cdn";
   updaterUrl: string;
   autoUpdateOnPlay: boolean;
+  serverLicenseKey: string;
+  mysqlConnectionString: string;
 }
 
 export interface ServerStatus {
@@ -20,7 +26,6 @@ export interface ServerStatus {
   ping: number;
   hostname: string;
   mapname: string;
-  isDemoFallback?: boolean;
 }
 
 export interface UserProfile {
@@ -30,7 +35,6 @@ export interface UserProfile {
   role: string;
   avatarUrl?: string;
   token: string;
-  isDemo?: boolean;
 }
 
 export interface UpdateProgress {
@@ -38,6 +42,21 @@ export interface UpdateProgress {
   progress: number;
   message: string;
   currentFile?: string | null;
+}
+
+export interface FxServerStatusInfo {
+  serverDir: string;
+  runtimeInstalled: boolean;
+  configExists: boolean;
+  running: boolean;
+  installedResources: string[];
+  detectedFramework: string | null;
+}
+
+export interface FxInstallProgress {
+  stage: string;
+  progress: number;
+  message: string;
 }
 
 export interface HeroFeedItem {

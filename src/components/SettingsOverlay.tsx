@@ -58,11 +58,13 @@ export function SettingsOverlay({
     }
   };
 
-  const handleBrowse = async (field: "gtaPath" | "clientPath") => {
+  const handleBrowse = async (field: "gtaPath" | "clientPath" | "fxServerPath") => {
     const title =
       field === "gtaPath"
         ? t.settings.gtaPathLabel
-        : t.settings.clientPathLabel;
+        : field === "clientPath"
+          ? t.settings.clientPathLabel
+          : t.settings.fxServerPathLabel;
     const selected = await pickFolderDialog(title);
     if (selected) {
       setDraft((prev) => ({ ...prev, [field]: selected }));
@@ -100,6 +102,55 @@ export function SettingsOverlay({
         </div>
 
         <div className="panel-body">
+          <div className="settings-grid">
+            <div className="field-group">
+              <div className="field-label-row">
+                <span>{t.settings.serverHostLabel}</span>
+              </div>
+              <input
+                type="text"
+                className="glass-input"
+                value={draft.serverHost}
+                placeholder="127.0.0.1"
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, serverHost: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="field-group">
+              <div className="field-label-row">
+                <span>{t.settings.serverPortLabel}</span>
+              </div>
+              <input
+                type="number"
+                className="glass-input"
+                value={draft.serverPort}
+                onChange={(e) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    serverPort: Number(e.target.value) || 30120,
+                  }))
+                }
+              />
+            </div>
+          </div>
+
+          <div className="field-group">
+            <div className="field-label-row">
+              <span>{t.settings.authApiLabel}</span>
+            </div>
+            <input
+              type="text"
+              className="glass-input"
+              value={draft.authApiUrl}
+              placeholder={t.settings.authApiPlaceholder}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, authApiUrl: e.target.value }))
+              }
+            />
+          </div>
+
           <div className="field-group">
             <div className="field-label-row">
               <span>{t.settings.gtaPathLabel}</span>
@@ -181,18 +232,44 @@ export function SettingsOverlay({
 
             <div className="field-group">
               <div className="field-label-row">
-                <span>{t.settings.launchArgsLabel}</span>
+                <span>{t.settings.fxServerPathLabel}</span>
               </div>
-              <input
-                type="text"
-                className="glass-input"
-                value={draft.launchArgs}
-                placeholder={t.settings.launchArgsPlaceholder}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, launchArgs: e.target.value }))
-                }
-              />
+              <div className="field-row">
+                <input
+                  type="text"
+                  className="glass-input"
+                  value={draft.fxServerPath}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      fxServerPath: e.target.value,
+                    }))
+                  }
+                />
+                <button
+                  type="button"
+                  className="glass-btn"
+                  onClick={() => void handleBrowse("fxServerPath")}
+                >
+                  <FolderOpen size={14} />
+                </button>
+              </div>
             </div>
+          </div>
+
+          <div className="field-group">
+            <div className="field-label-row">
+              <span>{t.settings.launchArgsLabel}</span>
+            </div>
+            <input
+              type="text"
+              className="glass-input"
+              value={draft.launchArgs}
+              placeholder={t.settings.launchArgsPlaceholder}
+              onChange={(e) =>
+                setDraft((prev) => ({ ...prev, launchArgs: e.target.value }))
+              }
+            />
           </div>
 
           <div className="field-group">

@@ -1,4 +1,4 @@
-import { Home, Newspaper, Settings } from "lucide-react";
+import { Home, Newspaper, Server, Settings } from "lucide-react";
 import type { Language, NavTab } from "@/types/launcher";
 import { getTranslations } from "@/i18n/translations";
 
@@ -13,6 +13,7 @@ export function LeftRail({ activeTab, language, onSelectTab }: LeftRailProps) {
 
   const items: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
     { id: "home", label: t.nav.home, icon: Home },
+    { id: "server", label: t.nav.server, icon: Server },
     { id: "updates", label: t.nav.updates, icon: Newspaper },
     { id: "settings", label: t.nav.settings, icon: Settings },
   ];

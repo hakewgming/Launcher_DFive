@@ -79,9 +79,7 @@ export function TopBar({
             </div>
             <div className="profile-meta">
               <span className="profile-name">{user.displayName}</span>
-              <span className="profile-sub">
-                {user.isDemo ? t.topbar.demoMode : user.role}
-              </span>
+              <span className="profile-sub">{user.role}</span>
             </div>
             <LogOut size={14} style={{ opacity: 0.7 }} />
           </button>
