@@ -1,5 +1,6 @@
 mod admin_config;
 mod fxserver;
+mod self_updater;
 mod web_server;
 
 use admin_config::read_admin_config_sync;
@@ -23,6 +24,8 @@ pub fn run() {
             admin_config::load_admin_config,
             admin_config::save_admin_config,
             admin_config::complete_admin_setup,
+            self_updater::check_app_self_update,
+            self_updater::install_app_self_update,
             fxserver::get_fxserver_status,
             fxserver::get_system_metrics,
             fxserver::get_live_players,

@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod discord_rpc;
 mod game;
+mod self_updater;
 mod server;
 mod updater;
 
@@ -25,6 +26,8 @@ pub fn run() {
             game::launch_game,
             server::fetch_server_status,
             updater::run_auto_update,
+            self_updater::check_app_self_update,
+            self_updater::install_app_self_update,
             discord_rpc::update_discord_presence,
         ])
         .run(tauri::generate_context!())

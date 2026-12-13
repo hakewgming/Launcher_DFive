@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
+import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { getTranslations } from "@/i18n/translations";
 import {
   getFxServerStatus,
@@ -388,6 +389,13 @@ export default function AdminApp() {
         />
       </div>
       <div className="hero-vignette" aria-hidden="true" />
+
+      <SelfUpdateBanner
+        repo="hakewgming/Launcher_DFive"
+        releaseTag="v1.0.0-fxserver-admin"
+        autoApply={false}
+        onToast={showToast}
+      />
 
       {/* Top Frameless Header & Drag Region */}
       <header

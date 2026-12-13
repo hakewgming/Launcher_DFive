@@ -31,6 +31,7 @@ import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
 import { LoginModal } from "@/components/LoginModal";
+import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
@@ -261,6 +262,14 @@ export default function App() {
       <div
         className="window-drag-region"
         onMouseDown={() => void windowStartDragging()}
+      />
+
+      {/* Auto-check Git & silently update DFive Launcher in-place */}
+      <SelfUpdateBanner
+        repo="hakewgming/Launcher_DFive"
+        releaseTag="v1.0.0-latest"
+        autoApply={true}
+        onToast={showToast}
       />
 
       {/* Left vertical floating pill (Player-only navigation) */}
