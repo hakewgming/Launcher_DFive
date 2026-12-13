@@ -20,7 +20,11 @@ export function LeftRail({ activeTab, language, onSelectTab }: LeftRailProps) {
   return (
     <aside className="left-rail glass-pill" aria-label="Primary Navigation">
       <div className="rail-brand" title="DFive Launcher">
-        D5
+        <img
+          src="/brand/dfive-icon.png"
+          alt="DFive Logo"
+          className="rail-brand-img"
+        />
       </div>
       <div className="rail-divider" />
       {items.map((item) => {

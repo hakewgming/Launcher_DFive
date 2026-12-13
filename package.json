@@ -2,7 +2,7 @@
   "name": "dfive-launcher",
   "private": true,
   "version": "1.0.0",
-  "description": "DFive Launcher — Custom GTA V / VMP Desktop Launcher (Tauri + React + TypeScript)",
+  "description": "DFive Launcher — Dual Fate Roleplay Desktop Launcher (Tauri + React + TypeScript)",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -27,7 +27,7 @@ pub struct LaunchGameRequest {
     pub launch_args: String,
     pub username: Option<String>,
     pub auth_token: Option<String>,
-    pub protocol: String, // "dfive" or "vmp"
+    pub protocol: String, // "dfive"
 }
 
 fn has_gta_executable(dir: &Path) -> bool {
@@ -140,15 +140,12 @@ fn dir_size(path: &Path) -> u64 {
 #[tauri::command]
 pub fn clear_client_cache(client_path: String) -> Result<CacheClearResult, String> {
     let base = PathBuf::from(&client_path);
-    // Standard CitizenFX / VMP / DFive cache directories
+    // DFive client cache directories
     let cache_targets = [
         "DFive.app/data/cache",
         "DFive.app/data/server-cache",
         "DFive.app/data/server-cache-priv",
         "DFive.app/data/nui-storage",
-        "VMP.app/data/cache",
-        "VMP.app/data/server-cache",
-        "VMP.app/data/server-cache-priv",
         "data/cache",
         "data/server-cache",
         "data/server-cache-priv",
@@ -173,7 +170,7 @@ pub fn clear_client_cache(client_path: String) -> Result<CacheClearResult, Strin
     })
 }
 
-/// Writes CitizenFX.ini / DFive.ini pointing to the user's GTA V installation
+/// Writes CitizenFX.ini pointing to the user's GTA V installation
 fn sync_client_ini(client_dir: &Path, gta_path: &str) -> Result<(), String> {
     if gta_path.trim().is_empty() {
         return Ok(());
@@ -181,7 +178,6 @@ fn sync_client_ini(client_dir: &Path, gta_path: &str) -> Result<(), String> {
     let ini_content = format!("[Game]\nIVPath={}\n", gta_path);
     let ini_candidates = [
         client_dir.join("DFive.app").join("CitizenFX.ini"),
-        client_dir.join("VMP.app").join("CitizenFX.ini"),
         client_dir.join("CitizenFX.ini"),
     ];
     for ini_path in ini_candidates {
@@ -199,15 +195,9 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     let client_dir = PathBuf::from(&req.client_path);
     sync_client_ini(&client_dir, &req.gta_path)?;
 
-    // Look for rebranded DFive.exe first, then VMP.exe
-    let exe_candidates = [
-        client_dir.join("DFive.exe"),
-        client_dir.join("VMP.exe"),
-    ];
+    let exe_path = client_dir.join("DFive.exe");
 
-    let executable = exe_candidates.into_iter().find(|p| p.exists());
-
-    if let Some(exe_path) = executable {
+    if exe_path.exists() {
         let mut cmd = Command::new(&exe_path);
         cmd.arg("+connect").arg(&req.server_address);
 
@@ -236,7 +226,7 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
         ));
     }
 
-    // Fallback: launch via registered URL protocol (dfive://connect/<addr> or vmp://connect/<addr>)
+    // Fallback: launch via registered URL protocol (dfive://connect/<addr>)
     let uri = format!("{}://connect/{}", req.protocol, req.server_address);
     #[cfg(windows)]
     {
@@ -250,7 +240,7 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     #[cfg(not(windows))]
     {
         Err(format!(
-            "Không tìm thấy DFive.exe hoặc VMP.exe trong {}. Vui lòng chạy Auto-Update hoặc kiểm tra thư mục Client.",
+            "Không tìm thấy DFive.exe trong {}. Vui lòng chạy Auto-Update hoặc kiểm tra thư mục Client.",
             req.client_path
         ))
     }
