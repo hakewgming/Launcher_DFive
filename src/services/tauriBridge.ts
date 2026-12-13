@@ -14,18 +14,10 @@ export function isTauriRuntime(): boolean {
 export const DEFAULT_SETTINGS: LauncherSettings = {
   gtaPath: "",
   clientPath: "C:\\Users\\Player\\AppData\\Local\\DFive",
-  fxServerPath: "C:\\Users\\Player\\AppData\\Local\\DFive\\DFive.server",
-  serverHost: LAUNCHER_CONFIG.mainServer.host,
-  serverPort: LAUNCHER_CONFIG.mainServer.port,
-  authApiUrl: LAUNCHER_CONFIG.authApi.baseUrl,
   launchArgs: "-windowed",
   language: "vi",
   discordRpcEnabled: true,
-  updaterMode: LAUNCHER_CONFIG.updater.defaultMode,
-  updaterUrl: LAUNCHER_CONFIG.updater.githubReleasesUrl,
   autoUpdateOnPlay: true,
-  serverLicenseKey: "",
-  mysqlConnectionString: "mysql://root@localhost/dfive?charset=utf8mb4",
 };
 
 const WEB_SETTINGS_KEY = "dfive_launcher_settings_v2";

@@ -1,22 +1,29 @@
 export type Language = "vi" | "en";
 
-export type NavTab = "home" | "server" | "updates" | "settings";
+export type NavTab = "home" | "updates" | "settings";
 
+/** Public Player Launcher settings (no sensitive/admin fields) */
 export interface LauncherSettings {
   gtaPath: string;
   clientPath: string;
+  launchArgs: string;
+  language: Language;
+  discordRpcEnabled: boolean;
+  autoUpdateOnPlay: boolean;
+}
+
+/** Private Admin FXServer & Security settings (only inside DFive FXServer Manager app) */
+export interface AdminConfig {
   fxServerPath: string;
   serverHost: string;
   serverPort: number;
   authApiUrl: string;
-  launchArgs: string;
-  language: Language;
-  discordRpcEnabled: boolean;
   updaterMode: "github" | "cdn";
   updaterUrl: string;
-  autoUpdateOnPlay: boolean;
+  gitSourceRepo: string;
   serverLicenseKey: string;
   mysqlConnectionString: string;
+  language: Language;
 }
 
 export interface ServerStatus {

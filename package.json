@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "dev:admin": "vite --config vite.admin.config.ts",
+    "build:admin": "tsc && vite build --config vite.admin.config.ts",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

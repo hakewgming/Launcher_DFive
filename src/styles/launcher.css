@@ -1217,3 +1217,39 @@ body,
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Standalone Admin App Layout */
+.admin-shell {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-header {
+  position: relative;
+  z-index: 30;
+  padding: 18px 24px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: grab;
+}
+
+.admin-header:active {
+  cursor: grabbing;
+}
+
+.admin-brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-body {
+  position: relative;
+  z-index: 25;
+  flex: 1;
+  min-height: 0;
+  padding: 0 24px 24px;
+  display: flex;
+}
