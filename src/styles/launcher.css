@@ -1344,3 +1344,97 @@ body,
   color: var(--text-primary);
   white-space: nowrap;
 }
+
+/* Startup Loading & Update-Check Splash Screen */
+.startup-splash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splash-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: radial-gradient(
+    circle at center,
+    rgba(8, 11, 19, 0.64) 0%,
+    rgba(6, 8, 14, 0.92) 72%
+  );
+  backdrop-filter: blur(8px);
+}
+
+.splash-center-card {
+  position: relative;
+  z-index: 25;
+  width: 460px;
+  padding: 36px 34px 30px;
+  border-radius: 26px;
+  background: rgba(11, 14, 22, 0.8);
+  border: 1px solid var(--glass-border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  animation: fadeIn 0.3s ease;
+}
+
+.splash-logo-ring {
+  width: 82px;
+  height: 82px;
+  border-radius: 22px;
+  padding: 3px;
+  background: linear-gradient(135deg, rgba(255, 122, 24, 0.8), rgba(147, 197, 253, 0.65));
+  box-shadow: 0 12px 34px rgba(255, 122, 24, 0.32);
+}
+
+.splash-emblem {
+  width: 100%;
+  height: 100%;
+  border-radius: 19px;
+  object-fit: cover;
+  display: block;
+}
+
+.splash-wordmark {
+  width: 240px;
+  height: auto;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.65));
+}
+
+.splash-progress-section {
+  width: 100%;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.splash-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.splash-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.splash-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+  transition: width 0.3s ease;
+}
+
+.splash-subtext {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

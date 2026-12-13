@@ -5,13 +5,14 @@ import {
   LAUNCHER_CONFIG,
 } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
-import { clearSession, loadSavedSession } from "@/services/authApi";
 import {
   bootstrapWorkspace,
+  checkAppSelfUpdate,
   clearClientCache,
   DEFAULT_SETTINGS,
   detectGtaPath,
   fetchServerStatus,
+  installAppSelfUpdate,
   launchGame,
   loadSettings,
   runAutoUpdate,
@@ -25,18 +26,22 @@ import type {
   NotificationItem,
   ServerStatus,
   UpdateProgress,
-  UserProfile,
 } from "@/types/launcher";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
-import { LoginModal } from "@/components/LoginModal";
 import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
+import { StartupSplash } from "@/components/StartupSplash";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
 
 export default function App() {
+  const [bootReady, setBootReady] = useState(false);
+  const [bootProgress, setBootProgress] = useState(12);
+  const [bootStatus, setBootStatus] = useState("Đang khởi tạo DFive Launcher...");
+  const [bootSub, setBootSub] = useState("Dual Fate Roleplay • v1.0.0");
+
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [activeFeedId, setActiveFeedId] = useState<string>(
     HERO_FEED_ITEMS[0].id
@@ -50,10 +55,6 @@ export default function App() {
     hostname: LAUNCHER_CONFIG.mainServer.name,
     mapname: "Los Santos",
   });
-  const [user, setUser] = useState<UserProfile | null>(() =>
-    loadSavedSession()
-  );
-  const [loginOpen, setLoginOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     INITIAL_NOTIFICATIONS
   );
@@ -75,24 +76,85 @@ export default function App() {
     }, 4200);
   }, []);
 
-  // Bootstrap local DFive client workspace & load saved settings
+  // Startup Splash Sequence: init workspace -> load settings/GTA5 -> check Git launcher update -> enter launcher
   useEffect(() => {
+    let cancelled = false;
+
     void (async () => {
-      await bootstrapWorkspace();
-      const loaded = await loadSettings();
-      if (!loaded.gtaPath) {
-        const detected = await detectGtaPath();
-        if (detected.found && detected.path) {
-          loaded.gtaPath = detected.path;
-          await saveSettings(loaded);
+      try {
+        setBootProgress(18);
+        setBootStatus("Đang khởi tạo hệ thống DFive...");
+        await bootstrapWorkspace();
+
+        setBootProgress(38);
+        setBootStatus("Đang kiểm tra cấu hình & GTA V...");
+        const loaded = await loadSettings();
+        if (!loaded.gtaPath) {
+          const detected = await detectGtaPath();
+          if (detected.found && detected.path) {
+            loaded.gtaPath = detected.path;
+            await saveSettings(loaded);
+          }
         }
+        if (!cancelled) setSettings(loaded);
+
+        setBootProgress(62);
+        setBootStatus(
+          loaded.language === "en"
+            ? "Checking for Launcher updates from Git..."
+            : "Đang kiểm tra cập nhật DFive Launcher..."
+        );
+
+        try {
+          const upd = await checkAppSelfUpdate(
+            "hakewgming/Launcher_DFive",
+            "v1.0.0-latest"
+          );
+
+          if (!cancelled && upd?.updateAvailable) {
+            setBootStatus(
+              `Tìm thấy bản cập nhật mới (#${upd.latestSha}) — Đang tải...`
+            );
+            setBootSub("Tự động cập nhật trực tiếp, không cần gỡ bản cũ");
+            await installAppSelfUpdate(
+              upd.downloadUrl,
+              upd.apiAssetUrl,
+              (p) => {
+                if (!cancelled) {
+                  setBootProgress(p.progress);
+                  setBootStatus(p.message);
+                }
+              }
+            );
+            return;
+          }
+        } catch {
+          // Offline or no update access — proceed smoothly into launcher
+        }
+
+        if (!cancelled) {
+          setBootProgress(100);
+          setBootStatus(
+            loaded.language === "en"
+              ? "DFive Launcher is up to date!"
+              : "DFive Launcher đã ở phiên bản mới nhất!"
+          );
+          await new Promise((r) => window.setTimeout(r, 420));
+          if (!cancelled) setBootReady(true);
+        }
+      } catch {
+        if (!cancelled) setBootReady(true);
       }
-      setSettings(loaded);
     })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Poll real main server status every 10 seconds (using internal locked config)
+  // Poll real main server status every 10 seconds
   useEffect(() => {
+    if (!bootReady) return;
     const refresh = () => {
       void fetchServerStatus(
         LAUNCHER_CONFIG.mainServer.host,
@@ -102,10 +164,11 @@ export default function App() {
     refresh();
     const timer = window.setInterval(refresh, 10000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [bootReady]);
 
   // Sync Discord Rich Presence
   useEffect(() => {
+    if (!bootReady) return;
     void updateDiscordPresence(
       settings.discordRpcEnabled,
       LAUNCHER_CONFIG.mainServer.name,
@@ -114,23 +177,23 @@ export default function App() {
         : "DFive Launcher • Ready"
     );
   }, [
+    bootReady,
     settings.discordRpcEnabled,
     serverStatus.online,
     serverStatus.players,
     serverStatus.maxPlayers,
   ]);
 
-  // ESC closes overlays/modals
+  // ESC closes overlays
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (loginOpen) setLoginOpen(false);
-        else if (activeTab !== "home") setActiveTab("home");
+      if (e.key === "Escape" && activeTab !== "home") {
+        setActiveTab("home");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [loginOpen, activeTab]);
+  }, [activeTab]);
 
   const activeFeedItem = useMemo(
     () =>
@@ -195,12 +258,6 @@ export default function App() {
   };
 
   const handlePlay = async () => {
-    if (!user) {
-      showToast(t.hero.loginRequiredToast);
-      setLoginOpen(true);
-      return;
-    }
-
     if (!settings.gtaPath.trim()) {
       showToast(t.hero.gtaMissingToast);
       setActiveTab("settings");
@@ -221,7 +278,7 @@ export default function App() {
       void updateDiscordPresence(
         settings.discordRpcEnabled,
         `Đang chơi ${LAUNCHER_CONFIG.mainServer.name}`,
-        `${user.displayName} • Direct Connect`
+        "Dual Fate Roleplay • Direct Connect"
       );
       const result = await launchGame({
         gtaPath: settings.gtaPath,
@@ -229,8 +286,6 @@ export default function App() {
         serverHost: LAUNCHER_CONFIG.mainServer.host,
         serverPort: LAUNCHER_CONFIG.mainServer.port,
         launchArgs: settings.launchArgs,
-        username: user.username,
-        authToken: user.token,
       });
       showToast(result);
     } catch (err) {
@@ -242,6 +297,16 @@ export default function App() {
       }, 900);
     }
   };
+
+  if (!bootReady) {
+    return (
+      <StartupSplash
+        statusText={bootStatus}
+        progress={bootProgress}
+        subText={bootSub}
+      />
+    );
+  }
 
   return (
     <main className="launcher-shell">
@@ -264,7 +329,7 @@ export default function App() {
         onMouseDown={() => void windowStartDragging()}
       />
 
-      {/* Auto-check Git & silently update DFive Launcher in-place */}
+      {/* Periodic background check for new Git updates while launcher stays open */}
       <SelfUpdateBanner
         repo="hakewgming/Launcher_DFive"
         releaseTag="v1.0.0-latest"
@@ -283,14 +348,8 @@ export default function App() {
       <TopBar
         language={settings.language}
         serverStatus={serverStatus}
-        user={user}
         notifications={notifications}
         onToggleLanguage={() => void handleToggleLanguage()}
-        onOpenLogin={() => setLoginOpen(true)}
-        onLogout={() => {
-          clearSession();
-          setUser(null);
-        }}
         onMarkNotificationsRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
         }
@@ -340,19 +399,6 @@ export default function App() {
           onClearCache={() => void handleClearCache()}
           onClose={() => setActiveTab("home")}
           onToast={showToast}
-        />
-      )}
-
-      {loginOpen && (
-        <LoginModal
-          language={settings.language}
-          authApiUrl={LAUNCHER_CONFIG.authApi.baseUrl}
-          onSuccess={(loggedIn) => {
-            setUser(loggedIn);
-            setLoginOpen(false);
-            showToast(t.auth.welcomeToast(loggedIn.displayName));
-          }}
-          onClose={() => setLoginOpen(false)}
         />
       )}
 

@@ -1,4 +1,3 @@
-mod auth;
 mod config;
 mod discord_rpc;
 mod game;
@@ -18,8 +17,6 @@ pub fn run() {
             config::bootstrap_workspace,
             config::load_settings,
             config::save_settings,
-            auth::register_local_account,
-            auth::login_local_account,
             game::detect_gta_path,
             game::validate_gta_path,
             game::clear_client_cache,
