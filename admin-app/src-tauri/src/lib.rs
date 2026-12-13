@@ -1,24 +1,36 @@
 mod admin_config;
 mod fxserver;
+mod web_server;
 
+use admin_config::read_admin_config_sync;
 use fxserver::FxServerState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let fx_state = FxServerState::new();
+    let web_state = fx_state.clone();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(FxServerState::new())
+        .manage(fx_state)
+        .setup(move |_app| {
+            let cfg = read_admin_config_sync();
+            web_server::spawn_web_dashboard(web_state, cfg.web_port);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             admin_config::load_admin_config,
             admin_config::save_admin_config,
+            admin_config::complete_admin_setup,
             fxserver::get_fxserver_status,
+            fxserver::get_system_metrics,
+            fxserver::get_live_players,
             fxserver::install_fxserver_runtime,
             fxserver::import_fxserver_zip,
             fxserver::install_framework,
             fxserver::import_local_resources,
             fxserver::start_fxserver,
-            fxserver::start_fxserver_txadmin,
             fxserver::stop_fxserver,
             fxserver::send_fxserver_command,
             fxserver::read_server_cfg,

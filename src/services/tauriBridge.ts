@@ -201,7 +201,8 @@ export async function getFxServerStatus(
 
 export async function installFxServerRuntime(
   serverDir: string,
-  onProgress: (p: FxInstallProgress) => void
+  onProgress: (p: FxInstallProgress) => void,
+  artifactUrl?: string
 ): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error("Cài đặt FXServer chỉ hoạt động trên bản Desktop Windows.");
@@ -212,10 +213,34 @@ export async function installFxServerRuntime(
     onProgress(ev.payload)
   );
   try {
-    return await invoke<string>("install_fxserver_runtime", { serverDir });
+    return await invoke<string>("install_fxserver_runtime", {
+      serverDir,
+      artifactUrl: artifactUrl ?? null,
+    });
   } finally {
     unlisten();
   }
+}
+
+export async function getSystemMetrics(): Promise<{
+  cpuPercent: number;
+  ramUsedMb: number;
+  ramTotalMb: number;
+  uptimeSecs: number;
+}> {
+  if (!isTauriRuntime()) {
+    return { cpuPercent: 0, ramUsedMb: 0, ramTotalMb: 0, uptimeSecs: 0 };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("get_system_metrics");
+}
+
+export async function getLivePlayers(port: number): Promise<
+  Array<{ id: number; name: string; ping: number; identifiers: string[] }>
+> {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("get_live_players", { port });
 }
 
 export async function installFramework(params: {
@@ -329,7 +354,7 @@ export async function pickZipFileDialog(title: string): Promise<string | null> {
     directory: false,
     multiple: false,
     title,
-    filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
+    filters: [{ name: "FXServer Archive (.7z / .zip)", extensions: ["7z", "zip"] }],
   });
   return typeof selected === "string" ? selected : null;
 }

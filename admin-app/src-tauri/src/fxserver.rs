@@ -1,3 +1,4 @@
+use crate::admin_config::DEFAULT_FXSERVER_7Z_URL;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -5,18 +6,91 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use sysinfo::System;
 use tauri::{AppHandle, Emitter};
 use zip::ZipArchive;
 
+#[derive(Clone)]
 pub struct FxServerState {
     pub child: Arc<Mutex<Option<Child>>>,
+    pub logs: Arc<Mutex<Vec<String>>>,
+    pub started_at: Arc<Mutex<Option<Instant>>>,
 }
 
 impl FxServerState {
     pub fn new() -> Self {
         Self {
             child: Arc::new(Mutex::new(None)),
+            logs: Arc::new(Mutex::new(Vec::new())),
+            started_at: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn push_log(&self, line: String) {
+        if let Ok(mut guard) = self.logs.lock() {
+            guard.push(line);
+            if guard.len() > 500 {
+                let drain_n = guard.len() - 500;
+                guard.drain(0..drain_n);
+            }
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(ref mut child) = *guard {
+                match child.try_wait() {
+                    Ok(None) => return true,
+                    _ => {
+                        *guard = None;
+                        if let Ok(mut s) = self.started_at.lock() {
+                            *s = None;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    pub fn uptime_secs(&self) -> u64 {
+        if !self.is_running() {
+            return 0;
+        }
+        self.started_at
+            .lock()
+            .ok()
+            .and_then(|s| s.map(|t| t.elapsed().as_secs()))
+            .unwrap_or(0)
+    }
+
+    pub fn send_command(&self, command: &str) -> Result<(), String> {
+        let mut guard = self.child.lock().map_err(|e| e.to_string())?;
+        if let Some(ref mut child) = *guard {
+            if let Some(ref mut stdin) = child.stdin {
+                writeln!(stdin, "{}", command.trim()).map_err(|e| e.to_string())?;
+                stdin.flush().map_err(|e| e.to_string())?;
+                self.push_log(format!("> {}", command.trim()));
+                return Ok(());
+            }
+        }
+        Err("FXServer chưa chạy.".to_string())
+    }
+
+    pub fn stop_process(&self) -> String {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Ok(mut s) = self.started_at.lock() {
+                    *s = None;
+                }
+                self.push_log("[DFive Admin] Đã dừng FXServer.".to_string());
+                return "Đã dừng FXServer.".to_string();
+            }
+        }
+        "FXServer hiện không chạy.".to_string()
     }
 }
 
@@ -27,8 +101,27 @@ pub struct FxServerStatusInfo {
     pub runtime_installed: bool,
     pub config_exists: bool,
     pub running: bool,
+    pub uptime_secs: u64,
     pub installed_resources: Vec<String>,
     pub detected_framework: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMetrics {
+    pub cpu_percent: f32,
+    pub ram_used_mb: u64,
+    pub ram_total_mb: u64,
+    pub uptime_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePlayer {
+    pub id: u32,
+    pub name: String,
+    pub ping: u32,
+    pub identifiers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +130,15 @@ pub struct FxInstallProgress {
     pub stage: String,
     pub progress: f64,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerFileEntry {
+    pub name: String,
+    pub rel_path: String,
+    pub is_dir: bool,
+    pub size: u64,
 }
 
 fn emit_fx_progress(app: &AppHandle, stage: &str, progress: f64, message: &str) {
@@ -50,11 +152,14 @@ fn emit_fx_progress(app: &AppHandle, stage: &str, progress: f64, message: &str) 
     );
 }
 
-fn emit_fx_log(app: &AppHandle, line: &str) {
-    let _ = app.emit("fxserver-log", line.to_string());
+fn emit_fx_log(app: Option<&AppHandle>, state: &FxServerState, line: &str) {
+    state.push_log(line.to_string());
+    if let Some(a) = app {
+        let _ = a.emit("fxserver-log", line.to_string());
+    }
 }
 
-fn detect_framework(resources_dir: &Path) -> Option<String> {
+pub fn detect_framework(resources_dir: &Path) -> Option<String> {
     if !resources_dir.exists() {
         return None;
     }
@@ -73,7 +178,7 @@ fn detect_framework(resources_dir: &Path) -> Option<String> {
     None
 }
 
-fn list_top_resources(resources_dir: &Path) -> Vec<String> {
+pub fn list_top_resources(resources_dir: &Path) -> Vec<String> {
     let mut items = Vec::new();
     if let Ok(entries) = fs::read_dir(resources_dir) {
         for entry in entries.flatten() {
@@ -101,36 +206,68 @@ fn list_top_resources(resources_dir: &Path) -> Vec<String> {
     items
 }
 
+pub fn build_status_info(state: &FxServerState, server_dir: &str) -> FxServerStatusInfo {
+    let root = PathBuf::from(server_dir);
+    let bin_exe = root.join("bin").join("FXServer.exe");
+    let cfg_path = root.join("server.cfg");
+    let res_dir = root.join("resources");
+
+    FxServerStatusInfo {
+        server_dir: server_dir.to_string(),
+        runtime_installed: bin_exe.exists(),
+        config_exists: cfg_path.exists(),
+        running: state.is_running(),
+        uptime_secs: state.uptime_secs(),
+        installed_resources: list_top_resources(&res_dir),
+        detected_framework: detect_framework(&res_dir),
+    }
+}
+
 #[tauri::command]
 pub fn get_fxserver_status(
     state: tauri::State<'_, FxServerState>,
     server_dir: String,
 ) -> FxServerStatusInfo {
-    let root = PathBuf::from(&server_dir);
-    let bin_exe = root.join("bin").join("FXServer.exe");
-    let cfg_path = root.join("server.cfg");
-    let res_dir = root.join("resources");
+    build_status_info(&state, &server_dir)
+}
 
-    let mut running = false;
-    if let Ok(mut guard) = state.child.lock() {
-        if let Some(ref mut child) = *guard {
-            match child.try_wait() {
-                Ok(None) => running = true,
-                _ => {
-                    *guard = None;
-                }
-            }
+pub fn collect_system_metrics(state: &FxServerState) -> SystemMetrics {
+    let mut sys = System::new();
+    sys.refresh_cpu_usage();
+    sys.refresh_memory();
+    SystemMetrics {
+        cpu_percent: sys.global_cpu_usage(),
+        ram_used_mb: sys.used_memory() / (1024 * 1024),
+        ram_total_mb: sys.total_memory() / (1024 * 1024),
+        uptime_secs: state.uptime_secs(),
+    }
+}
+
+#[tauri::command]
+pub fn get_system_metrics(state: tauri::State<'_, FxServerState>) -> SystemMetrics {
+    collect_system_metrics(&state)
+}
+
+pub async fn fetch_live_players_internal(port: u16) -> Vec<LivePlayer> {
+    let url = format!("http://127.0.0.1:{port}/players.json");
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return Vec::new(),
+    };
+    match client.get(&url).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            resp.json::<Vec<LivePlayer>>().await.unwrap_or_default()
         }
+        _ => Vec::new(),
     }
+}
 
-    FxServerStatusInfo {
-        server_dir,
-        runtime_installed: bin_exe.exists(),
-        config_exists: cfg_path.exists(),
-        running,
-        installed_resources: list_top_resources(&res_dir),
-        detected_framework: detect_framework(&res_dir),
-    }
+#[tauri::command]
+pub async fn get_live_players(port: u16) -> Vec<LivePlayer> {
+    fetch_live_players_internal(port).await
 }
 
 async fn download_bytes_to_file(
@@ -147,7 +284,7 @@ async fn download_bytes_to_file(
     }
     let resp = client
         .get(url)
-        .header("User-Agent", "DFive-Launcher/1.0")
+        .header("User-Agent", "DFive-Admin/1.0")
         .send()
         .await
         .map_err(|e| format!("Lỗi tải {label}: {e}"))?;
@@ -189,7 +326,7 @@ fn extract_zip_file(zip_path: &Path, target_dir: &Path, strip_top_dir: bool) -> 
 
         let rel_path = if strip_top_dir {
             let mut comps = enclosed.components();
-            comps.next(); // drop GitHub top-level folder like "qb-core-main/"
+            comps.next();
             comps.as_path().to_path_buf()
         } else {
             enclosed
@@ -213,59 +350,116 @@ fn extract_zip_file(zip_path: &Path, target_dir: &Path, strip_top_dir: bool) -> 
     Ok(())
 }
 
+fn extract_archive_auto(archive_path: &Path, target_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(target_dir).map_err(|e| e.to_string())?;
+    let ext = archive_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    if ext == "7z" {
+        sevenz_rust::decompress_file(archive_path, target_dir)
+            .map_err(|e| format!("Lỗi giải nén file .7z: {e}"))?;
+        return Ok(());
+    }
+
+    // Default: .zip (detect whether FXServer.exe is nested 1 level deep)
+    let file = File::open(archive_path).map_err(|e| format!("Không thể mở file zip: {e}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("File zip không hợp lệ: {e}"))?;
+    let mut strip_top = false;
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            let name = entry.name().replace('\\', "/");
+            if name.ends_with("/FXServer.exe") && name.matches('/').count() == 1 {
+                strip_top = true;
+                break;
+            }
+        }
+    }
+    drop(archive);
+    extract_zip_file(archive_path, target_dir, strip_top)
+}
+
+/// Downloads and extracts FXServer from the configured server.7z (or server.zip) artifact URL
 #[tauri::command]
 pub async fn install_fxserver_runtime(
     app: AppHandle,
     server_dir: String,
+    artifact_url: Option<String>,
 ) -> Result<String, String> {
+    let url = artifact_url
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_FXSERVER_7Z_URL.to_string());
+
     emit_fx_progress(
         &app,
         "checking",
         5.0,
-        "Đang tìm phiên bản FXServer Windows mới nhất...",
+        "Đang kết nối tải FXServer Windows (server.7z)...",
     );
 
     let client = reqwest::Client::builder()
-        .user_agent("DFive-Launcher/1.0")
+        .user_agent("DFive-Admin/1.0")
         .build()
         .map_err(|e| e.to_string())?;
 
-    let index_url = "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/";
-    let html = client
-        .get(index_url)
-        .send()
-        .await
-        .map_err(|e| format!("Không thể kết nối máy chủ FXServer artifacts: {e}"))?
-        .text()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    // Find first recommended or latest artifact href like "./12345-abcdef/server.zip" or "./12345-abcdef/server.7z"
-    let zip_rel = html
-        .split("href=\"")
-        .skip(1)
-        .filter_map(|part| part.split('"').next())
-        .find(|href| href.ends_with("server.zip"))
-        .ok_or_else(|| {
-            "Không tìm thấy gói server.zip trong danh sách artifact Windows. Bạn có thể tải thủ công và giải nén vào thư mục bin/.".to_string()
-        })?;
-
-    let clean_rel = zip_rel.trim_start_matches("./");
-    let download_url = format!("{index_url}{clean_rel}");
+    let ext = if url.to_lowercase().ends_with(".zip") {
+        "zip"
+    } else {
+        "7z"
+    };
 
     let root = PathBuf::from(&server_dir);
     let bin_dir = root.join("bin");
-    let tmp_zip = root.join(".tmp_fxserver.zip");
+    let tmp_archive = root.join(format!(".tmp_fxserver.{ext}"));
 
-    download_bytes_to_file(&client, &download_url, &tmp_zip, &app, "FXServer Runtime", 15.0, 65.0)
-        .await?;
+    download_bytes_to_file(
+        &client,
+        &url,
+        &tmp_archive,
+        &app,
+        &format!("FXServer Windows (server.{ext})"),
+        10.0,
+        65.0,
+    )
+    .await?;
 
-    emit_fx_progress(&app, "extracting", 85.0, "Đang giải nén FXServer.exe...");
-    extract_zip_file(&tmp_zip, &bin_dir, false)?;
-    let _ = fs::remove_file(&tmp_zip);
+    emit_fx_progress(&app, "extracting", 80.0, "Đang giải nén FXServer.exe (có thể mất 10–20 giây)...");
+    let bin_clone = bin_dir.clone();
+    let archive_clone = tmp_archive.clone();
+    tokio::task::spawn_blocking(move || extract_archive_auto(&archive_clone, &bin_clone))
+        .await
+        .map_err(|e| e.to_string())??;
 
-    emit_fx_progress(&app, "done", 100.0, "Đã cài đặt FXServer Windows thành công!");
-    Ok(format!("Đã cài đặt FXServer vào {}", bin_dir.display()))
+    let _ = fs::remove_file(&tmp_archive);
+    emit_fx_progress(&app, "done", 100.0, "Đã cài đặt FXServer.exe thành công!");
+
+    Ok(format!("Đã cài đặt FXServer.exe vào {}", bin_dir.display()))
+}
+
+/// Imports a user-supplied local server.7z or server.zip containing FXServer.exe
+#[tauri::command]
+pub async fn import_fxserver_zip(
+    app: AppHandle,
+    zip_path: String,
+    server_dir: String,
+) -> Result<String, String> {
+    let src = PathBuf::from(&zip_path);
+    if !src.exists() {
+        return Err("Không tìm thấy file server.7z / server.zip đã chọn.".to_string());
+    }
+
+    emit_fx_progress(&app, "extracting", 25.0, "Đang giải nén FXServer vào bin/...");
+    let bin_dir = PathBuf::from(&server_dir).join("bin");
+    let src_clone = src.clone();
+    let bin_clone = bin_dir.clone();
+    tokio::task::spawn_blocking(move || extract_archive_auto(&src_clone, &bin_clone))
+        .await
+        .map_err(|e| e.to_string())??;
+
+    emit_fx_progress(&app, "done", 100.0, "Đã cài FXServer.exe từ file cục bộ!");
+    Ok(format!("Đã giải nén FXServer vào {}", bin_dir.display()))
 }
 
 fn generate_server_cfg(
@@ -285,13 +479,13 @@ fn generate_server_cfg(
         "qbcore" => "ensure oxmysql\nensure qb-core",
         "qbx" => "ensure oxmysql\nensure ox_lib\nensure qbx_core",
         "esx" => "ensure oxmysql\nensure es_extended",
-        _ => "# Thêm các resource tùy chỉnh của bạn bên dưới\n# ensure my_custom_resource",
+        _ => "# Thêm các resource tùy chỉnh của bạn bên dưới",
     };
 
     format!(
         r#"# =====================================================
-# DFive Server Configuration — Dual Fate Roleplay
-# Generated automatically by DFive Launcher
+# DFive Server Configuration — {server_name}
+# Managed by DFive Admin (http://localhost:40120)
 # =====================================================
 
 endpoint_add_tcp "0.0.0.0:30120"
@@ -299,7 +493,7 @@ endpoint_add_udp "0.0.0.0:30120"
 
 sv_hostname "{server_name}"
 sets sv_projectName "{server_name}"
-sets sv_projectDesc "Dedicated Dual Fate Roleplay Server powered by DFive Launcher"
+sets sv_projectDesc "Dedicated Dual Fate Roleplay Server powered by DFive"
 sets locale "vi-VN"
 sv_maxclients {max_players}
 
@@ -314,7 +508,7 @@ ensure sessionmanager
 ensure basic-gamemode
 ensure hardcap
 
-# Installed Framework ({framework})
+# Framework ({framework})
 {framework_ensures}
 "#
     )
@@ -324,7 +518,7 @@ ensure hardcap
 pub async fn install_framework(
     app: AppHandle,
     server_dir: String,
-    framework: String, // "qbcore" | "qbx" | "esx" | "custom"
+    framework: String,
     custom_repo_url: Option<String>,
     server_name: String,
     max_players: u32,
@@ -332,7 +526,7 @@ pub async fn install_framework(
     mysql_connection_string: String,
 ) -> Result<String, String> {
     let client = reqwest::Client::builder()
-        .user_agent("DFive-Launcher/1.0")
+        .user_agent("DFive-Admin/1.0")
         .build()
         .map_err(|e| e.to_string())?;
 
@@ -412,7 +606,6 @@ pub async fn install_framework(
 
         let res = download_bytes_to_file(&client, url, &tmp_zip, &app, label, base_pct, span_pct * 0.7).await;
         if let Err(e) = res {
-            // Fallback to master branch if main branch fails for custom repos
             if framework == "custom" && url.ends_with("main.zip") {
                 let fallback_url = url.replace("main.zip", "master.zip");
                 download_bytes_to_file(&client, &fallback_url, &tmp_zip, &app, label, base_pct, span_pct * 0.7).await?;
@@ -431,7 +624,6 @@ pub async fn install_framework(
         let _ = fs::remove_file(&tmp_zip);
     }
 
-    // Write or update server.cfg
     let cfg_path = root.join("server.cfg");
     if !cfg_path.exists() || framework != "custom" {
         let cfg_content = generate_server_cfg(
@@ -481,21 +673,20 @@ pub fn import_local_resources(source_dir: String, server_dir: String) -> Result<
     Ok(format!("Đã nhập source {} vào {}", folder_name, dest.display()))
 }
 
-#[tauri::command]
-pub fn start_fxserver(
-    app: AppHandle,
-    state: tauri::State<'_, FxServerState>,
-    server_dir: String,
+pub fn spawn_fxserver_internal(
+    app: Option<AppHandle>,
+    state: &FxServerState,
+    server_dir: &str,
 ) -> Result<String, String> {
-    let root = PathBuf::from(&server_dir);
+    let root = PathBuf::from(server_dir);
     let exe = root.join("bin").join("FXServer.exe");
     let cfg = root.join("server.cfg");
 
     if !exe.exists() {
-        return Err("Chưa cài đặt FXServer.exe. Hãy bấm 'Cài FXServer' trước.".to_string());
+        return Err("Chưa cài đặt FXServer.exe. Hãy bấm 'Tải FXServer (server.7z)' hoặc 'Nhập server.7z / .zip' trước.".to_string());
     }
     if !cfg.exists() {
-        return Err("Chưa có file server.cfg. Hãy cài một Framework (QBCore / QBX / ESX) trước.".to_string());
+        return Err("Chưa có file server.cfg. Hãy cài một Framework (QBCore / QBX / ESX) hoặc tạo server.cfg trước.".to_string());
     }
 
     let mut guard = state.child.lock().map_err(|e| e.to_string())?;
@@ -517,27 +708,45 @@ pub fn start_fxserver(
 
     if let Some(stdout) = child.stdout.take() {
         let app_clone = app.clone();
+        let state_clone = state.clone();
         std::thread::spawn(move || {
             let reader = BufReader::new(stdout);
             for line in reader.lines().map_while(Result::ok) {
-                emit_fx_log(&app_clone, &line);
+                emit_fx_log(app_clone.as_ref(), &state_clone, &line);
             }
         });
     }
 
     if let Some(stderr) = child.stderr.take() {
         let app_clone = app.clone();
+        let state_clone = state.clone();
         std::thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines().map_while(Result::ok) {
-                emit_fx_log(&app_clone, &format!("[ERR] {line}"));
+                emit_fx_log(app_clone.as_ref(), &state_clone, &format!("[ERR] {line}"));
             }
         });
     }
 
     *guard = Some(child);
-    emit_fx_log(&app, "[DFive] Đã khởi động FXServer Local (Dual Fate Roleplay)...");
-    Ok("Đã khởi động FXServer Local thành công.".to_string())
+    if let Ok(mut s) = state.started_at.lock() {
+        *s = Some(Instant::now());
+    }
+    emit_fx_log(
+        app.as_ref(),
+        state,
+        "[DFive Admin] Đã khởi động FXServer (Dual Fate Roleplay)...",
+    );
+    Ok("Đã khởi động FXServer thành công.".to_string())
+}
+
+#[tauri::command]
+pub fn start_fxserver(
+    app: AppHandle,
+    state: tauri::State<'_, FxServerState>,
+    server_dir: String,
+) -> Result<String, String> {
+    spawn_fxserver_internal(Some(app), &state, &server_dir)
 }
 
 #[tauri::command]
@@ -545,15 +754,9 @@ pub fn stop_fxserver(
     app: AppHandle,
     state: tauri::State<'_, FxServerState>,
 ) -> Result<String, String> {
-    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-    if let Some(mut child) = guard.take() {
-        let _ = child.kill();
-        let _ = child.wait();
-        emit_fx_log(&app, "[DFive] Đã dừng FXServer Local.");
-        Ok("Đã dừng FXServer Local.".to_string())
-    } else {
-        Ok("FXServer hiện không chạy.".to_string())
-    }
+    let msg = state.stop_process();
+    let _ = app.emit("fxserver-log", "[DFive Admin] Đã dừng FXServer.".to_string());
+    Ok(msg)
 }
 
 #[tauri::command]
@@ -561,178 +764,7 @@ pub fn send_fxserver_command(
     state: tauri::State<'_, FxServerState>,
     command: String,
 ) -> Result<(), String> {
-    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-    if let Some(ref mut child) = *guard {
-        if let Some(ref mut stdin) = child.stdin {
-            writeln!(stdin, "{}", command.trim()).map_err(|e| e.to_string())?;
-            stdin.flush().map_err(|e| e.to_string())?;
-            return Ok(());
-        }
-    }
-    Err("FXServer chưa chạy.".to_string())
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TxAdminReadyPayload {
-    pub url: String,
-    pub pin: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerFileEntry {
-    pub name: String,
-    pub rel_path: String,
-    pub is_dir: bool,
-    pub size: u64,
-}
-
-fn extract_pin_from_line(line: &str) -> Option<String> {
-    // txAdmin prints lines containing PIN like "PIN: 1234" or "│ 1234 │"
-    let upper = line.to_uppercase();
-    if upper.contains("PIN") {
-        let digits: String = line.chars().filter(|c| c.is_ascii_digit()).collect();
-        if digits.len() == 4 {
-            return Some(digits);
-        }
-    }
-    None
-}
-
-#[tauri::command]
-pub async fn import_fxserver_zip(
-    app: AppHandle,
-    zip_path: String,
-    server_dir: String,
-) -> Result<String, String> {
-    let src = PathBuf::from(&zip_path);
-    if !src.exists() {
-        return Err("Không tìm thấy file server.zip đã chọn.".to_string());
-    }
-
-    emit_fx_progress(&app, "extracting", 20.0, "Đang giải nén server.zip vào thư mục bin/...");
-    let bin_dir = PathBuf::from(&server_dir).join("bin");
-    fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
-
-    // Inspect whether FXServer.exe is at root or nested 1 level deep
-    let file = File::open(&src).map_err(|e| format!("Không thể mở file zip: {e}"))?;
-    let mut archive = ZipArchive::new(file).map_err(|e| format!("File zip không hợp lệ: {e}"))?;
-    let mut strip_top = false;
-    for i in 0..archive.len() {
-        if let Ok(entry) = archive.by_index(i) {
-            let name = entry.name().replace('\\', "/");
-            if name.ends_with("/FXServer.exe") && name.matches('/').count() == 1 {
-                strip_top = true;
-                break;
-            }
-        }
-    }
-    drop(archive);
-
-    extract_zip_file(&src, &bin_dir, strip_top)?;
-    emit_fx_progress(&app, "done", 100.0, "Đã cài FXServer.exe từ server.zip!");
-
-    if bin_dir.join("FXServer.exe").exists() {
-        Ok(format!("Đã giải nén FXServer.exe thành công vào {}", bin_dir.display()))
-    } else {
-        Ok(format!(
-            "Đã giải nén vào {}. Hãy kiểm tra lại xem FXServer.exe đã nằm trong bin/ chưa.",
-            bin_dir.display()
-        ))
-    }
-}
-
-/// Starts FXServer in native txAdmin Web Dashboard mode (http://localhost:40120)
-/// allowing recipe/framework setup (QBCore, Qbox, ESX) or existing server import via browser.
-#[tauri::command]
-pub fn start_fxserver_txadmin(
-    app: AppHandle,
-    state: tauri::State<'_, FxServerState>,
-    server_dir: String,
-    tx_port: Option<u16>,
-) -> Result<String, String> {
-    let port = tx_port.unwrap_or(40120);
-    let root = PathBuf::from(&server_dir);
-    let exe = root.join("bin").join("FXServer.exe");
-
-    if !exe.exists() {
-        return Err(
-            "Chưa có FXServer.exe trong bin/. Hãy chọn 'Nhập server.zip có sẵn' hoặc 'Cài FXServer Windows' trước."
-                .to_string(),
-        );
-    }
-
-    let tx_data = root.join("txData");
-    fs::create_dir_all(&tx_data).map_err(|e| e.to_string())?;
-
-    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
-    if let Some(ref mut existing) = *guard {
-        if existing.try_wait().ok().flatten().is_none() {
-            return Err("FXServer đang chạy rồi.".to_string());
-        }
-    }
-
-    let mut child = Command::new(&exe)
-        .current_dir(&root)
-        .arg("+set")
-        .arg("txAdminPort")
-        .arg(port.to_string())
-        .arg("+set")
-        .arg("txDataPath")
-        .arg(tx_data.to_string_lossy().to_string())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Không thể khởi chạy FXServer txAdmin: {e}"))?;
-
-    let url = format!("http://localhost:{port}");
-
-    if let Some(stdout) = child.stdout.take() {
-        let app_clone = app.clone();
-        let url_clone = url.clone();
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().map_while(Result::ok) {
-                if let Some(pin) = extract_pin_from_line(&line) {
-                    let _ = app_clone.emit(
-                        "txadmin-ready",
-                        TxAdminReadyPayload {
-                            url: url_clone.clone(),
-                            pin: Some(pin),
-                        },
-                    );
-                }
-                emit_fx_log(&app_clone, &line);
-            }
-        });
-    }
-
-    if let Some(stderr) = child.stderr.take() {
-        let app_clone = app.clone();
-        std::thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines().map_while(Result::ok) {
-                emit_fx_log(&app_clone, &format!("[ERR] {line}"));
-            }
-        });
-    }
-
-    *guard = Some(child);
-    let _ = app.emit(
-        "txadmin-ready",
-        TxAdminReadyPayload {
-            url: url.clone(),
-            pin: None,
-        },
-    );
-    emit_fx_log(
-        &app,
-        &format!("[DFive] Đã khởi động FXServer Web Dashboard (txAdmin) tại {url}"),
-    );
-
-    Ok(format!("FXServer Web Dashboard đang chạy tại {url}"))
+    state.send_command(&command)
 }
 
 #[tauri::command]
@@ -788,6 +820,10 @@ pub fn list_server_files(
         });
     }
 
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(entries)
 }
