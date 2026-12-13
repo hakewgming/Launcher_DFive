@@ -31,7 +31,6 @@ import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
 import { LoginModal } from "@/components/LoginModal";
-import { ServerOverlay } from "@/components/ServerOverlay";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
@@ -75,7 +74,7 @@ export default function App() {
     }, 4200);
   }, []);
 
-  // Bootstrap local DFive workspace folders & load saved settings on startup
+  // Bootstrap local DFive client workspace & load saved settings
   useEffect(() => {
     void (async () => {
       await bootstrapWorkspace();
@@ -91,17 +90,18 @@ export default function App() {
     })();
   }, []);
 
-  // Poll real live main server status every 10 seconds
+  // Poll real main server status every 10 seconds (using internal locked config)
   useEffect(() => {
     const refresh = () => {
-      void fetchServerStatus(settings.serverHost, settings.serverPort).then(
-        setServerStatus
-      );
+      void fetchServerStatus(
+        LAUNCHER_CONFIG.mainServer.host,
+        LAUNCHER_CONFIG.mainServer.port
+      ).then(setServerStatus);
     };
     refresh();
     const timer = window.setInterval(refresh, 10000);
     return () => window.clearInterval(timer);
-  }, [settings.serverHost, settings.serverPort]);
+  }, []);
 
   // Sync Discord Rich Presence
   useEffect(() => {
@@ -138,6 +138,11 @@ export default function App() {
     [activeFeedId]
   );
 
+  const updaterUrl =
+    LAUNCHER_CONFIG.updater.defaultMode === "cdn"
+      ? LAUNCHER_CONFIG.updater.cdnManifestUrl
+      : LAUNCHER_CONFIG.updater.githubReleasesUrl;
+
   const handleToggleLanguage = async () => {
     const nextLang = settings.language === "vi" ? "en" : "vi";
     const next = { ...settings, language: nextLang as "vi" | "en" };
@@ -150,14 +155,6 @@ export default function App() {
     await saveSettings(next);
     setActiveTab("home");
     showToast(getTranslations(next.language).settings.savedToast);
-  };
-
-  const handlePartialSettingsUpdate = (partial: Partial<LauncherSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...partial };
-      void saveSettings(next);
-      return next;
-    });
   };
 
   const handleClearCache = async () => {
@@ -181,8 +178,8 @@ export default function App() {
     setActiveTab("home");
     try {
       const msg = await runAutoUpdate(
-        settings.updaterMode,
-        settings.updaterUrl,
+        LAUNCHER_CONFIG.updater.defaultMode,
+        updaterUrl,
         settings.clientPath,
         setUpdateProgress
       );
@@ -212,8 +209,8 @@ export default function App() {
     try {
       if (settings.autoUpdateOnPlay) {
         await runAutoUpdate(
-          settings.updaterMode,
-          settings.updaterUrl,
+          LAUNCHER_CONFIG.updater.defaultMode,
+          updaterUrl,
           settings.clientPath,
           setUpdateProgress
         );
@@ -228,8 +225,8 @@ export default function App() {
       const result = await launchGame({
         gtaPath: settings.gtaPath,
         clientPath: settings.clientPath,
-        serverHost: settings.serverHost,
-        serverPort: settings.serverPort,
+        serverHost: LAUNCHER_CONFIG.mainServer.host,
+        serverPort: LAUNCHER_CONFIG.mainServer.port,
         launchArgs: settings.launchArgs,
         username: user.username,
         authToken: user.token,
@@ -266,7 +263,7 @@ export default function App() {
         onMouseDown={() => void windowStartDragging()}
       />
 
-      {/* Left vertical floating pill */}
+      {/* Left vertical floating pill (Player-only navigation) */}
       <LeftRail
         activeTab={activeTab}
         language={settings.language}
@@ -313,17 +310,6 @@ export default function App() {
         onViewMore={() => setActiveTab("updates")}
       />
 
-      {/* Glassmorphic Overlays */}
-      {activeTab === "server" && (
-        <ServerOverlay
-          language={settings.language}
-          settings={settings}
-          onUpdateSettings={handlePartialSettingsUpdate}
-          onClose={() => setActiveTab("home")}
-          onToast={showToast}
-        />
-      )}
-
       {activeTab === "updates" && (
         <UpdatesOverlay
           language={settings.language}
@@ -351,7 +337,7 @@ export default function App() {
       {loginOpen && (
         <LoginModal
           language={settings.language}
-          authApiUrl={settings.authApiUrl}
+          authApiUrl={LAUNCHER_CONFIG.authApi.baseUrl}
           onSuccess={(loggedIn) => {
             setUser(loggedIn);
             setLoginOpen(false);

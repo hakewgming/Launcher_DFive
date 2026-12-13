@@ -1,7 +1,9 @@
 # Dependencies & builds
 node_modules/
 dist/
+dist-admin/
 src-tauri/target/
+admin-app/src-tauri/target/
 
 # Logs & OS files
 *.log

@@ -8,7 +8,6 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import {
   detectGtaPath,
@@ -26,6 +25,11 @@ interface SettingsOverlayProps {
   onToast: (message: string) => void;
 }
 
+/**
+ * Public Player Quick Settings — contains ONLY safe player options.
+ * Server IP, Auth API URL, FXServer paths, License Keys, and Git/CDN Updater URLs
+ * are isolated inside the separate private DFive FXServer Manager app.
+ */
 export function SettingsOverlay({
   language,
   settings,
@@ -58,29 +62,15 @@ export function SettingsOverlay({
     }
   };
 
-  const handleBrowse = async (field: "gtaPath" | "clientPath" | "fxServerPath") => {
+  const handleBrowse = async (field: "gtaPath" | "clientPath") => {
     const title =
       field === "gtaPath"
         ? t.settings.gtaPathLabel
-        : field === "clientPath"
-          ? t.settings.clientPathLabel
-          : t.settings.fxServerPathLabel;
+        : t.settings.clientPathLabel;
     const selected = await pickFolderDialog(title);
     if (selected) {
       setDraft((prev) => ({ ...prev, [field]: selected }));
     }
-  };
-
-  const handleModeChange = (mode: "github" | "cdn") => {
-    const defaultUrl =
-      mode === "github"
-        ? LAUNCHER_CONFIG.updater.githubReleasesUrl
-        : LAUNCHER_CONFIG.updater.cdnManifestUrl;
-    setDraft((prev) => ({
-      ...prev,
-      updaterMode: mode,
-      updaterUrl: defaultUrl,
-    }));
   };
 
   return (
@@ -89,7 +79,11 @@ export function SettingsOverlay({
         <div className="panel-header">
           <div>
             <h2 className="panel-title">{t.settings.title}</h2>
-            <p className="panel-subtitle">{t.settings.subtitle}</p>
+            <p className="panel-subtitle">
+              {language === "vi"
+                ? "Tùy chỉnh thư mục GTA V, thư mục Client, tham số khởi chạy và dọn bộ nhớ đệm."
+                : "Configure your GTA V folder, client path, launch options, and cache."}
+            </p>
           </div>
           <button
             type="button"
@@ -102,55 +96,6 @@ export function SettingsOverlay({
         </div>
 
         <div className="panel-body">
-          <div className="settings-grid">
-            <div className="field-group">
-              <div className="field-label-row">
-                <span>{t.settings.serverHostLabel}</span>
-              </div>
-              <input
-                type="text"
-                className="glass-input"
-                value={draft.serverHost}
-                placeholder="127.0.0.1"
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, serverHost: e.target.value }))
-                }
-              />
-            </div>
-
-            <div className="field-group">
-              <div className="field-label-row">
-                <span>{t.settings.serverPortLabel}</span>
-              </div>
-              <input
-                type="number"
-                className="glass-input"
-                value={draft.serverPort}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    serverPort: Number(e.target.value) || 30120,
-                  }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className="field-group">
-            <div className="field-label-row">
-              <span>{t.settings.authApiLabel}</span>
-            </div>
-            <input
-              type="text"
-              className="glass-input"
-              value={draft.authApiUrl}
-              placeholder={t.settings.authApiPlaceholder}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, authApiUrl: e.target.value }))
-              }
-            />
-          </div>
-
           <div className="field-group">
             <div className="field-label-row">
               <span>{t.settings.gtaPathLabel}</span>
@@ -232,74 +177,18 @@ export function SettingsOverlay({
 
             <div className="field-group">
               <div className="field-label-row">
-                <span>{t.settings.fxServerPathLabel}</span>
+                <span>{t.settings.launchArgsLabel}</span>
               </div>
-              <div className="field-row">
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={draft.fxServerPath}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      fxServerPath: e.target.value,
-                    }))
-                  }
-                />
-                <button
-                  type="button"
-                  className="glass-btn"
-                  onClick={() => void handleBrowse("fxServerPath")}
-                >
-                  <FolderOpen size={14} />
-                </button>
-              </div>
+              <input
+                type="text"
+                className="glass-input"
+                value={draft.launchArgs}
+                placeholder={t.settings.launchArgsPlaceholder}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, launchArgs: e.target.value }))
+                }
+              />
             </div>
-          </div>
-
-          <div className="field-group">
-            <div className="field-label-row">
-              <span>{t.settings.launchArgsLabel}</span>
-            </div>
-            <input
-              type="text"
-              className="glass-input"
-              value={draft.launchArgs}
-              placeholder={t.settings.launchArgsPlaceholder}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, launchArgs: e.target.value }))
-              }
-            />
-          </div>
-
-          <div className="field-group">
-            <div className="field-label-row">
-              <span>{t.settings.updaterSection}</span>
-              <div className="segmented-control">
-                <button
-                  type="button"
-                  className={`segmented-btn ${draft.updaterMode === "github" ? "active" : ""}`}
-                  onClick={() => handleModeChange("github")}
-                >
-                  {t.settings.updaterGithub}
-                </button>
-                <button
-                  type="button"
-                  className={`segmented-btn ${draft.updaterMode === "cdn" ? "active" : ""}`}
-                  onClick={() => handleModeChange("cdn")}
-                >
-                  {t.settings.updaterCdn}
-                </button>
-              </div>
-            </div>
-            <input
-              type="text"
-              className="glass-input"
-              value={draft.updaterUrl}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, updaterUrl: e.target.value }))
-              }
-            />
           </div>
 
           <div className="settings-grid">

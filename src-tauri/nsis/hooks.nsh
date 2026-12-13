@@ -1,10 +1,8 @@
 !macro NSIS_HOOK_POSTINSTALL
-  ; Create DFive local runtime & server workspace folders (like FiveM AppData layout)
+  ; Create DFive client runtime folders
   CreateDirectory "$LOCALAPPDATA\DFive"
   CreateDirectory "$LOCALAPPDATA\DFive\DFive.app"
   CreateDirectory "$LOCALAPPDATA\DFive\DFive.app\data"
-  CreateDirectory "$LOCALAPPDATA\DFive\DFive.server"
-  CreateDirectory "$LOCALAPPDATA\DFive\DFive.server\resources"
 
   ; Ensure Desktop shortcut exists with the custom DF icon
   CreateShortCut "$DESKTOP\DFive Launcher.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
@@ -17,7 +15,6 @@
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; Remove Desktop shortcut and dfive:// protocol registration on uninstall
   Delete "$DESKTOP\DFive Launcher.lnk"
   DeleteRegKey HKCU "Software\Classes\dfive"
 !macroend

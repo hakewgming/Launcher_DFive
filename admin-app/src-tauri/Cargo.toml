@@ -1,0 +1,25 @@
+[package]
+name = "dfive-fxserver-manager"
+version = "1.0.0"
+description = "DFive FXServer Manager — Private Server & Security Control Panel"
+authors = ["DFive Team"]
+edition = "2021"
+
+[lib]
+name = "dfive_fxserver_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"], default-features = false }
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+dirs = "5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
