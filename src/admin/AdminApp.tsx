@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileArchive,
+  FileCode2,
+  Folder,
   FolderInput,
   FolderOpen,
   GitBranch,
+  Globe,
   Loader2,
   Minus,
   Play,
+  RefreshCw,
   Save,
   Send,
   Server,
@@ -22,18 +29,28 @@ import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import {
   getFxServerStatus,
+  importFxServerZip,
   importLocalResources,
   installFramework,
   installFxServerRuntime,
   isTauriRuntime,
+  listServerFiles,
   listenFxServerLogs,
+  listenTxAdminReady,
+  openExternalUrl,
   pickFolderDialog,
+  pickZipFileDialog,
+  readServerCfg,
   sendFxServerCommand,
   startFxServer,
+  startFxServerTxAdmin,
   stopFxServer,
   windowClose,
   windowMinimize,
   windowStartDragging,
+  writeServerCfg,
+  type ServerFileEntry,
+  type TxAdminReadyPayload,
 } from "@/services/tauriBridge";
 import type {
   AdminConfig,
@@ -100,7 +117,7 @@ async function saveAdminConfig(config: AdminConfig): Promise<void> {
 }
 
 export default function AdminApp() {
-  const [tab, setTab] = useState<"fxserver" | "security">("fxserver");
+  const [tab, setTab] = useState<"fxserver" | "files" | "security">("fxserver");
   const [config, setConfig] = useState<AdminConfig>(DEFAULT_ADMIN_CONFIG);
   const [status, setStatus] = useState<FxServerStatusInfo>({
     serverDir: DEFAULT_ADMIN_CONFIG.fxServerPath,
@@ -110,6 +127,7 @@ export default function AdminApp() {
     installedResources: [],
     detectedFramework: null,
   });
+  const [txAdmin, setTxAdmin] = useState<TxAdminReadyPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<FxInstallProgress | null>(null);
   const [customRepo, setCustomRepo] = useState("");
@@ -117,6 +135,11 @@ export default function AdminApp() {
   const [consoleInput, setConsoleInput] = useState("");
   const [showSecrets, setShowSecrets] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // File & server.cfg Dashboard state
+  const [currentRelPath, setCurrentRelPath] = useState("");
+  const [fileEntries, setFileEntries] = useState<ServerFileEntry[]>([]);
+  const [cfgContent, setCfgContent] = useState("");
   const consoleEndRef = useRef<HTMLDivElement | null>(null);
 
   const t = getTranslations(config.language);
@@ -125,7 +148,7 @@ export default function AdminApp() {
     setToast(message);
     window.setTimeout(() => {
       setToast((prev) => (prev === message ? null : prev));
-    }, 4000);
+    }, 4200);
   }, []);
 
   const refreshStatus = useCallback(async (dir: string) => {
@@ -133,23 +156,46 @@ export default function AdminApp() {
     setStatus(info);
   }, []);
 
+  const refreshFilesAndCfg = useCallback(async (dir: string, rel: string) => {
+    const [entries, cfg] = await Promise.all([
+      listServerFiles(dir, rel),
+      readServerCfg(dir),
+    ]);
+    setFileEntries(entries);
+    setCfgContent(cfg);
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const loaded = await loadAdminConfig();
       setConfig(loaded);
       await refreshStatus(loaded.fxServerPath);
+      await refreshFilesAndCfg(loaded.fxServerPath, "");
     })();
-  }, [refreshStatus]);
+  }, [refreshStatus, refreshFilesAndCfg]);
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    let unlistenLogs: (() => void) | undefined;
+    let unlistenTx: (() => void) | undefined;
+
     void listenFxServerLogs((line) => {
       setLogs((prev) => [...prev.slice(-200), line]);
     }).then((fn) => {
-      unlisten = fn;
+      unlistenLogs = fn;
     });
+
+    void listenTxAdminReady((payload) => {
+      setTxAdmin((prev) => ({
+        url: payload.url,
+        pin: payload.pin ?? prev?.pin ?? null,
+      }));
+    }).then((fn) => {
+      unlistenTx = fn;
+    });
+
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenLogs) unlistenLogs();
+      if (unlistenTx) unlistenTx();
     };
   }, []);
 
@@ -173,11 +219,42 @@ export default function AdminApp() {
       const msg = await installFxServerRuntime(config.fxServerPath, setProgress);
       showToast(msg);
       await refreshStatus(config.fxServerPath);
+      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
       setProgress(null);
+    }
+  };
+
+  const handleImportServerZip = async () => {
+    const zipPath = await pickZipFileDialog("Chọn file server.zip chứa FXServer.exe");
+    if (!zipPath) return;
+    setBusy(true);
+    try {
+      const msg = await importFxServerZip(zipPath, config.fxServerPath, setProgress);
+      showToast(msg);
+      await refreshStatus(config.fxServerPath);
+      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  };
+
+  const handleStartTxAdminWeb = async () => {
+    try {
+      const msg = await startFxServerTxAdmin(config.fxServerPath, 40120);
+      showToast(msg);
+      await refreshStatus(config.fxServerPath);
+      window.setTimeout(() => {
+        void openExternalUrl("http://localhost:40120");
+      }, 1500);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -200,6 +277,7 @@ export default function AdminApp() {
       showToast(msg);
       if (framework === "custom") setCustomRepo("");
       await refreshStatus(config.fxServerPath);
+      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -216,6 +294,7 @@ export default function AdminApp() {
       const msg = await importLocalResources(picked, config.fxServerPath);
       showToast(msg);
       await refreshStatus(config.fxServerPath);
+      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -230,6 +309,8 @@ export default function AdminApp() {
       setConfig(next);
       await saveAdminConfig(next);
       await refreshStatus(picked);
+      setCurrentRelPath("");
+      await refreshFilesAndCfg(picked, "");
     }
   };
 
@@ -237,6 +318,7 @@ export default function AdminApp() {
     try {
       if (status.running) {
         showToast(await stopFxServer());
+        setTxAdmin(null);
       } else {
         showToast(await startFxServer(config.fxServerPath));
       }
@@ -255,6 +337,28 @@ export default function AdminApp() {
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  const handleSaveCfg = async () => {
+    try {
+      const msg = await writeServerCfg(config.fxServerPath, cfgContent);
+      showToast(msg);
+      await refreshStatus(config.fxServerPath);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleOpenFolderEntry = async (rel: string) => {
+    setCurrentRelPath(rel);
+    const entries = await listServerFiles(config.fxServerPath, rel);
+    setFileEntries(entries);
+  };
+
+  const handleNavigateUp = async () => {
+    const parts = currentRelPath.split("/").filter(Boolean);
+    parts.pop();
+    await handleOpenFolderEntry(parts.join("/"));
   };
 
   return (
@@ -285,7 +389,7 @@ export default function AdminApp() {
               <span className="feed-badge update">PRIVATE ADMIN</span>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              Dual Fate Roleplay • Quản trị FXServer, Framework & Cấu hình Bảo mật
+              Dual Fate Roleplay • FXServer Web Dashboard (localhost:40120) & Quản trị Source
             </div>
           </div>
         </div>
@@ -301,7 +405,19 @@ export default function AdminApp() {
               onClick={() => setTab("fxserver")}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Server size={14} /> FXServer & Framework
+                <Server size={14} /> FXServer & Web
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${tab === "files" ? "active" : ""}`}
+              onClick={() => {
+                setTab("files");
+                void refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <FileCode2 size={14} /> File & server.cfg
               </span>
             </button>
             <button
@@ -310,7 +426,7 @@ export default function AdminApp() {
               onClick={() => setTab("security")}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <ShieldCheck size={14} /> Bảo mật & Git Source
+                <ShieldCheck size={14} /> Bảo mật & Git
               </span>
             </button>
           </div>
@@ -350,14 +466,25 @@ export default function AdminApp() {
       {/* Main Glass Container */}
       <section className="admin-body">
         <div className="glass-panel" style={{ maxWidth: "100%", maxHeight: "100%" }}>
-          {tab === "fxserver" ? (
+          {tab === "fxserver" && (
             <>
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">{t.serverManager.title}</h2>
-                  <p className="panel-subtitle">{t.serverManager.subtitle}</p>
+                  <p className="panel-subtitle">
+                    Nhập file server.zip có sẵn (FXServer.exe) → Mở Web Dashboard localhost:40120 để cài base mới / tải source có sẵn, hoặc cài nhanh QBCore / QBX / ESX tại đây.
+                  </p>
                 </div>
-                <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="glass-btn"
+                    onClick={() => void handleImportServerZip()}
+                    disabled={busy}
+                  >
+                    <FileArchive size={14} />
+                    <span>Nhập server.zip</span>
+                  </button>
                   <button
                     type="button"
                     className="glass-btn"
@@ -369,11 +496,21 @@ export default function AdminApp() {
                     ) : (
                       <Download size={14} />
                     )}
-                    <span>{t.serverManager.installRuntime}</span>
+                    <span>Tải FXServer</span>
                   </button>
                   <button
                     type="button"
-                    className={`glass-btn ${status.running ? "" : "primary"}`}
+                    className="glass-btn primary"
+                    onClick={() => void handleStartTxAdminWeb()}
+                    disabled={busy || !status.runtimeInstalled || status.running}
+                    title="Khởi chạy giao diện Web Dashboard localhost:40120 (txAdmin)"
+                  >
+                    <Globe size={14} />
+                    <span>Mở Web FX (40120)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn"
                     onClick={() => void handleToggleServer()}
                     disabled={busy || !status.runtimeInstalled}
                   >
@@ -381,7 +518,7 @@ export default function AdminApp() {
                     <span>
                       {status.running
                         ? t.serverManager.stopServer
-                        : t.serverManager.startServer}
+                        : "Chạy thẳng .cfg"}
                     </span>
                   </button>
                 </div>
@@ -425,6 +562,32 @@ export default function AdminApp() {
                     </span>
                   </div>
                 </div>
+
+                {txAdmin && status.running && (
+                  <div className="txadmin-banner">
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <Globe size={18} color="#86efac" />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>
+                          FXServer Web Dashboard đang chạy tại {txAdmin.url}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                          {txAdmin.pin
+                            ? `Mã PIN thiết lập txAdmin: ${txAdmin.pin}`
+                            : "Xem mã PIN 4 số ở khung Console bên dưới nếu đây là lần thiết lập đầu tiên."}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="glass-btn primary"
+                      onClick={() => void openExternalUrl(txAdmin.url)}
+                    >
+                      <ExternalLink size={14} />
+                      <span>Mở Dashboard trình duyệt</span>
+                    </button>
+                  </div>
+                )}
 
                 {progress && (
                   <div className="fx-progress-bar-wrap">
@@ -512,7 +675,7 @@ export default function AdminApp() {
                   <div className="fx-console-box">
                     {logs.length === 0 ? (
                       <span style={{ color: "var(--text-muted)" }}>
-                        [DFive Admin] Sẵn sàng — bấm &quot;{t.serverManager.startServer}&quot; để khởi chạy FXServer Local.
+                        [DFive Admin] Nhập server.zip chứa FXServer.exe rồi bấm &quot;Mở Web FX (40120)&quot; để thiết lập & quản lý trên Web Dashboard giống FXServer gốc!
                       </span>
                     ) : (
                       logs.map((line, i) => <div key={i}>{line}</div>)
@@ -544,7 +707,109 @@ export default function AdminApp() {
                 </div>
               </div>
             </>
-          ) : (
+          )}
+
+          {tab === "files" && (
+            <>
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Dashboard Quản lý File & server.cfg</h2>
+                  <p className="panel-subtitle">
+                    Duyệt nhanh thư mục FXServer ({config.fxServerPath}) và chỉnh sửa trực tiếp file cấu hình server.cfg.
+                  </p>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="glass-btn"
+                    onClick={() =>
+                      void refreshFilesAndCfg(config.fxServerPath, currentRelPath)
+                    }
+                  >
+                    <RefreshCw size={14} />
+                    <span>Làm mới</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn primary"
+                    onClick={() => void handleSaveCfg()}
+                  >
+                    <Save size={14} />
+                    <span>Lưu server.cfg</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="panel-body">
+                <div className="dashboard-split">
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span>Thư mục: /{currentRelPath || ""}</span>
+                      {currentRelPath && (
+                        <button
+                          type="button"
+                          className="notif-mark-btn"
+                          onClick={() => void handleNavigateUp()}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <ArrowLeft size={12} /> Quay lại
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="file-browser-list">
+                      {fileEntries.length === 0 ? (
+                        <div style={{ padding: 14, color: "var(--text-muted)", fontSize: 12.5 }}>
+                          Thư mục trống. Hãy nhập server.zip hoặc cài một Framework trước.
+                        </div>
+                      ) : (
+                        fileEntries.map((entry) => (
+                          <button
+                            key={entry.relPath}
+                            type="button"
+                            className="file-row-item"
+                            onClick={() => {
+                              if (entry.isDir) {
+                                void handleOpenFolderEntry(entry.relPath);
+                              }
+                            }}
+                          >
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                              {entry.isDir ? (
+                                <Folder size={15} color="#ffb347" />
+                              ) : (
+                                <FileCode2 size={15} color="#94a3b8" />
+                              )}
+                              <span>{entry.name}</span>
+                            </span>
+                            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                              {entry.isDir
+                                ? "Thư mục"
+                                : `${(entry.size / 1024).toFixed(1)} KB`}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span>Trình sửa server.cfg trực tiếp</span>
+                    </div>
+                    <textarea
+                      className="cfg-editor"
+                      value={cfgContent}
+                      onChange={(e) => setCfgContent(e.target.value)}
+                      placeholder="# File server.cfg sẽ hiển thị tại đây..."
+                    />
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === "security" && (
             <>
               <div className="panel-header">
                 <div>

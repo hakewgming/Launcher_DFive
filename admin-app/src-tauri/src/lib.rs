@@ -14,11 +14,16 @@ pub fn run() {
             admin_config::save_admin_config,
             fxserver::get_fxserver_status,
             fxserver::install_fxserver_runtime,
+            fxserver::import_fxserver_zip,
             fxserver::install_framework,
             fxserver::import_local_resources,
             fxserver::start_fxserver,
+            fxserver::start_fxserver_txadmin,
             fxserver::stop_fxserver,
             fxserver::send_fxserver_command,
+            fxserver::read_server_cfg,
+            fxserver::write_server_cfg,
+            fxserver::list_server_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DFive FXServer Manager");

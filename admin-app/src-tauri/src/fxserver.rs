@@ -571,3 +571,223 @@ pub fn send_fxserver_command(
     }
     Err("FXServer chưa chạy.".to_string())
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxAdminReadyPayload {
+    pub url: String,
+    pub pin: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerFileEntry {
+    pub name: String,
+    pub rel_path: String,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+fn extract_pin_from_line(line: &str) -> Option<String> {
+    // txAdmin prints lines containing PIN like "PIN: 1234" or "│ 1234 │"
+    let upper = line.to_uppercase();
+    if upper.contains("PIN") {
+        let digits: String = line.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() == 4 {
+            return Some(digits);
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub async fn import_fxserver_zip(
+    app: AppHandle,
+    zip_path: String,
+    server_dir: String,
+) -> Result<String, String> {
+    let src = PathBuf::from(&zip_path);
+    if !src.exists() {
+        return Err("Không tìm thấy file server.zip đã chọn.".to_string());
+    }
+
+    emit_fx_progress(&app, "extracting", 20.0, "Đang giải nén server.zip vào thư mục bin/...");
+    let bin_dir = PathBuf::from(&server_dir).join("bin");
+    fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+
+    // Inspect whether FXServer.exe is at root or nested 1 level deep
+    let file = File::open(&src).map_err(|e| format!("Không thể mở file zip: {e}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("File zip không hợp lệ: {e}"))?;
+    let mut strip_top = false;
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            let name = entry.name().replace('\\', "/");
+            if name.ends_with("/FXServer.exe") && name.matches('/').count() == 1 {
+                strip_top = true;
+                break;
+            }
+        }
+    }
+    drop(archive);
+
+    extract_zip_file(&src, &bin_dir, strip_top)?;
+    emit_fx_progress(&app, "done", 100.0, "Đã cài FXServer.exe từ server.zip!");
+
+    if bin_dir.join("FXServer.exe").exists() {
+        Ok(format!("Đã giải nén FXServer.exe thành công vào {}", bin_dir.display()))
+    } else {
+        Ok(format!(
+            "Đã giải nén vào {}. Hãy kiểm tra lại xem FXServer.exe đã nằm trong bin/ chưa.",
+            bin_dir.display()
+        ))
+    }
+}
+
+/// Starts FXServer in native txAdmin Web Dashboard mode (http://localhost:40120)
+/// allowing recipe/framework setup (QBCore, Qbox, ESX) or existing server import via browser.
+#[tauri::command]
+pub fn start_fxserver_txadmin(
+    app: AppHandle,
+    state: tauri::State<'_, FxServerState>,
+    server_dir: String,
+    tx_port: Option<u16>,
+) -> Result<String, String> {
+    let port = tx_port.unwrap_or(40120);
+    let root = PathBuf::from(&server_dir);
+    let exe = root.join("bin").join("FXServer.exe");
+
+    if !exe.exists() {
+        return Err(
+            "Chưa có FXServer.exe trong bin/. Hãy chọn 'Nhập server.zip có sẵn' hoặc 'Cài FXServer Windows' trước."
+                .to_string(),
+        );
+    }
+
+    let tx_data = root.join("txData");
+    fs::create_dir_all(&tx_data).map_err(|e| e.to_string())?;
+
+    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+    if let Some(ref mut existing) = *guard {
+        if existing.try_wait().ok().flatten().is_none() {
+            return Err("FXServer đang chạy rồi.".to_string());
+        }
+    }
+
+    let mut child = Command::new(&exe)
+        .current_dir(&root)
+        .arg("+set")
+        .arg("txAdminPort")
+        .arg(port.to_string())
+        .arg("+set")
+        .arg("txDataPath")
+        .arg(tx_data.to_string_lossy().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Không thể khởi chạy FXServer txAdmin: {e}"))?;
+
+    let url = format!("http://localhost:{port}");
+
+    if let Some(stdout) = child.stdout.take() {
+        let app_clone = app.clone();
+        let url_clone = url.clone();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if let Some(pin) = extract_pin_from_line(&line) {
+                    let _ = app_clone.emit(
+                        "txadmin-ready",
+                        TxAdminReadyPayload {
+                            url: url_clone.clone(),
+                            pin: Some(pin),
+                        },
+                    );
+                }
+                emit_fx_log(&app_clone, &line);
+            }
+        });
+    }
+
+    if let Some(stderr) = child.stderr.take() {
+        let app_clone = app.clone();
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stderr);
+            for line in reader.lines().map_while(Result::ok) {
+                emit_fx_log(&app_clone, &format!("[ERR] {line}"));
+            }
+        });
+    }
+
+    *guard = Some(child);
+    let _ = app.emit(
+        "txadmin-ready",
+        TxAdminReadyPayload {
+            url: url.clone(),
+            pin: None,
+        },
+    );
+    emit_fx_log(
+        &app,
+        &format!("[DFive] Đã khởi động FXServer Web Dashboard (txAdmin) tại {url}"),
+    );
+
+    Ok(format!("FXServer Web Dashboard đang chạy tại {url}"))
+}
+
+#[tauri::command]
+pub fn read_server_cfg(server_dir: String) -> Result<String, String> {
+    let cfg = PathBuf::from(&server_dir).join("server.cfg");
+    if !cfg.exists() {
+        return Ok(String::new());
+    }
+    fs::read_to_string(&cfg).map_err(|e| format!("Không thể đọc server.cfg: {e}"))
+}
+
+#[tauri::command]
+pub fn write_server_cfg(server_dir: String, content: String) -> Result<String, String> {
+    let root = PathBuf::from(&server_dir);
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let cfg = root.join("server.cfg");
+    fs::write(&cfg, content).map_err(|e| format!("Không thể lưu server.cfg: {e}"))?;
+    Ok("Đã lưu server.cfg thành công.".to_string())
+}
+
+#[tauri::command]
+pub fn list_server_files(
+    server_dir: String,
+    rel_path: String,
+) -> Result<Vec<ServerFileEntry>, String> {
+    let root = PathBuf::from(&server_dir);
+    let clean_rel = rel_path.trim().trim_start_matches('/').trim_start_matches('\\');
+    let target = if clean_rel.is_empty() {
+        root.clone()
+    } else {
+        root.join(clean_rel)
+    };
+
+    if !target.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&target).map_err(|e| e.to_string())?.flatten() {
+        let path = entry.path();
+        let meta = entry.metadata().ok();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let rel = if clean_rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{clean_rel}/{name}")
+        };
+        entries.push(ServerFileEntry {
+            name,
+            rel_path: rel,
+            is_dir: path.is_dir(),
+            size: meta.map(|m| m.len()).unwrap_or(0),
+        });
+    }
+
+    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(entries)
+}
