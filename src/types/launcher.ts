@@ -12,11 +12,14 @@ export interface LauncherSettings {
   autoUpdateOnPlay: boolean;
 }
 
-/** Private Admin FXServer & Security settings (only inside DFive FXServer Manager app) */
+/** Private Admin FXServer & DFive Admin settings (only inside DFive FXServer Manager app) */
 export interface AdminConfig {
   fxServerPath: string;
+  serverName: string;
   serverHost: string;
   serverPort: number;
+  webPort: number;
+  fxserverArtifactUrl: string;
   authApiUrl: string;
   updaterMode: "github" | "cdn";
   updaterUrl: string;
@@ -24,6 +27,9 @@ export interface AdminConfig {
   serverLicenseKey: string;
   mysqlConnectionString: string;
   language: Language;
+  setupCompleted: boolean;
+  adminUsername: string;
+  adminPasswordHash: string;
 }
 
 export interface ServerStatus {

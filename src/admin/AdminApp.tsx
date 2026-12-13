@@ -29,6 +29,8 @@ import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import {
   getFxServerStatus,
+  getLivePlayers,
+  getSystemMetrics,
   importFxServerZip,
   importLocalResources,
   installFramework,
@@ -36,21 +38,18 @@ import {
   isTauriRuntime,
   listServerFiles,
   listenFxServerLogs,
-  listenTxAdminReady,
   openExternalUrl,
   pickFolderDialog,
   pickZipFileDialog,
   readServerCfg,
   sendFxServerCommand,
   startFxServer,
-  startFxServerTxAdmin,
   stopFxServer,
   windowClose,
   windowMinimize,
   windowStartDragging,
   writeServerCfg,
   type ServerFileEntry,
-  type TxAdminReadyPayload,
 } from "@/services/tauriBridge";
 import type {
   AdminConfig,
@@ -58,10 +57,16 @@ import type {
   FxServerStatusInfo,
 } from "@/types/launcher";
 
+const DEFAULT_ARTIFACT_7Z =
+  "https://cfx-downloads.akamaized.net/prod/01a23105-9ad4-74c6-a1bf-97e6515e5948/server.7z";
+
 const DEFAULT_ADMIN_CONFIG: AdminConfig = {
   fxServerPath: "C:\\Users\\Administrator\\AppData\\Local\\DFive\\DFive.server",
+  serverName: LAUNCHER_CONFIG.mainServer.name,
   serverHost: LAUNCHER_CONFIG.mainServer.host,
   serverPort: LAUNCHER_CONFIG.mainServer.port,
+  webPort: 40120,
+  fxserverArtifactUrl: DEFAULT_ARTIFACT_7Z,
   authApiUrl: "",
   updaterMode: "github",
   updaterUrl: "",
@@ -69,6 +74,9 @@ const DEFAULT_ADMIN_CONFIG: AdminConfig = {
   serverLicenseKey: "",
   mysqlConnectionString: "mysql://root@localhost/dfive?charset=utf8mb4",
   language: "vi",
+  setupCompleted: false,
+  adminUsername: "admin",
+  adminPasswordHash: "",
 };
 
 const FRAMEWORKS: Array<{
@@ -127,7 +135,13 @@ export default function AdminApp() {
     installedResources: [],
     detectedFramework: null,
   });
-  const [txAdmin, setTxAdmin] = useState<TxAdminReadyPayload | null>(null);
+  const [metrics, setMetrics] = useState({
+    cpuPercent: 0,
+    ramUsedMb: 0,
+    ramTotalMb: 0,
+    uptimeSecs: 0,
+  });
+  const [playersCount, setPlayersCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<FxInstallProgress | null>(null);
   const [customRepo, setCustomRepo] = useState("");
@@ -143,6 +157,7 @@ export default function AdminApp() {
   const consoleEndRef = useRef<HTMLDivElement | null>(null);
 
   const t = getTranslations(config.language);
+  const webDashboardUrl = `http://localhost:${config.webPort || 40120}`;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -151,9 +166,15 @@ export default function AdminApp() {
     }, 4200);
   }, []);
 
-  const refreshStatus = useCallback(async (dir: string) => {
-    const info = await getFxServerStatus(dir);
+  const refreshStatus = useCallback(async (dir: string, port = 30120) => {
+    const [info, sys, players] = await Promise.all([
+      getFxServerStatus(dir),
+      getSystemMetrics(),
+      getLivePlayers(port),
+    ]);
     setStatus(info);
+    setMetrics(sys);
+    setPlayersCount(players.length);
   }, []);
 
   const refreshFilesAndCfg = useCallback(async (dir: string, rel: string) => {
@@ -169,14 +190,20 @@ export default function AdminApp() {
     void (async () => {
       const loaded = await loadAdminConfig();
       setConfig(loaded);
-      await refreshStatus(loaded.fxServerPath);
+      await refreshStatus(loaded.fxServerPath, loaded.serverPort);
       await refreshFilesAndCfg(loaded.fxServerPath, "");
     })();
   }, [refreshStatus, refreshFilesAndCfg]);
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshStatus(config.fxServerPath, config.serverPort);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [config.fxServerPath, config.serverPort, refreshStatus]);
+
+  useEffect(() => {
     let unlistenLogs: (() => void) | undefined;
-    let unlistenTx: (() => void) | undefined;
 
     void listenFxServerLogs((line) => {
       setLogs((prev) => [...prev.slice(-200), line]);
@@ -184,18 +211,8 @@ export default function AdminApp() {
       unlistenLogs = fn;
     });
 
-    void listenTxAdminReady((payload) => {
-      setTxAdmin((prev) => ({
-        url: payload.url,
-        pin: payload.pin ?? prev?.pin ?? null,
-      }));
-    }).then((fn) => {
-      unlistenTx = fn;
-    });
-
     return () => {
       if (unlistenLogs) unlistenLogs();
-      if (unlistenTx) unlistenTx();
     };
   }, []);
 
@@ -216,9 +233,13 @@ export default function AdminApp() {
   const handleInstallRuntime = async () => {
     setBusy(true);
     try {
-      const msg = await installFxServerRuntime(config.fxServerPath, setProgress);
+      const msg = await installFxServerRuntime(
+        config.fxServerPath,
+        setProgress,
+        config.fxserverArtifactUrl
+      );
       showToast(msg);
-      await refreshStatus(config.fxServerPath);
+      await refreshStatus(config.fxServerPath, config.serverPort);
       await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
@@ -229,13 +250,19 @@ export default function AdminApp() {
   };
 
   const handleImportServerZip = async () => {
-    const zipPath = await pickZipFileDialog("Chọn file server.zip chứa FXServer.exe");
-    if (!zipPath) return;
+    const archivePath = await pickZipFileDialog(
+      "Chọn file server.7z hoặc server.zip chứa FXServer.exe"
+    );
+    if (!archivePath) return;
     setBusy(true);
     try {
-      const msg = await importFxServerZip(zipPath, config.fxServerPath, setProgress);
+      const msg = await importFxServerZip(
+        archivePath,
+        config.fxServerPath,
+        setProgress
+      );
       showToast(msg);
-      await refreshStatus(config.fxServerPath);
+      await refreshStatus(config.fxServerPath, config.serverPort);
       await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
@@ -245,17 +272,8 @@ export default function AdminApp() {
     }
   };
 
-  const handleStartTxAdminWeb = async () => {
-    try {
-      const msg = await startFxServerTxAdmin(config.fxServerPath, 40120);
-      showToast(msg);
-      await refreshStatus(config.fxServerPath);
-      window.setTimeout(() => {
-        void openExternalUrl("http://localhost:40120");
-      }, 1500);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    }
+  const handleOpenDFiveAdminWeb = async () => {
+    await openExternalUrl(webDashboardUrl);
   };
 
   const handleInstallFramework = async (
@@ -318,11 +336,10 @@ export default function AdminApp() {
     try {
       if (status.running) {
         showToast(await stopFxServer());
-        setTxAdmin(null);
       } else {
         showToast(await startFxServer(config.fxServerPath));
       }
-      await refreshStatus(config.fxServerPath);
+      await refreshStatus(config.fxServerPath, config.serverPort);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
@@ -343,7 +360,7 @@ export default function AdminApp() {
     try {
       const msg = await writeServerCfg(config.fxServerPath, cfgContent);
       showToast(msg);
-      await refreshStatus(config.fxServerPath);
+      await refreshStatus(config.fxServerPath, config.serverPort);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
@@ -385,11 +402,11 @@ export default function AdminApp() {
           />
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <strong style={{ fontSize: 16 }}>DFive FXServer Manager</strong>
+              <strong style={{ fontSize: 16 }}>DFive Admin & FXServer</strong>
               <span className="feed-badge update">PRIVATE ADMIN</span>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              Dual Fate Roleplay • FXServer Web Dashboard (localhost:40120) & Quản trị Source
+              Dual Fate Roleplay • DFive Admin Web ({webDashboardUrl}) & FXServer Runtime
             </div>
           </div>
         </div>
@@ -472,7 +489,7 @@ export default function AdminApp() {
                 <div>
                   <h2 className="panel-title">{t.serverManager.title}</h2>
                   <p className="panel-subtitle">
-                    Nhập file server.zip có sẵn (FXServer.exe) → Mở Web Dashboard localhost:40120 để cài base mới / tải source có sẵn, hoặc cài nhanh QBCore / QBX / ESX tại đây.
+                    Tải trực tiếp FXServer từ server.7z (hoặc nhập file .7z / .zip có sẵn), cài QBCore / QBX / ESX và quản trị trên Web Dashboard riêng {webDashboardUrl} (không cần tài khoản Cfx.re).
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -483,7 +500,7 @@ export default function AdminApp() {
                     disabled={busy}
                   >
                     <FileArchive size={14} />
-                    <span>Nhập server.zip</span>
+                    <span>Nhập .7z / .zip</span>
                   </button>
                   <button
                     type="button"
@@ -496,21 +513,11 @@ export default function AdminApp() {
                     ) : (
                       <Download size={14} />
                     )}
-                    <span>Tải FXServer</span>
+                    <span>Tải FXServer (server.7z)</span>
                   </button>
                   <button
                     type="button"
-                    className="glass-btn primary"
-                    onClick={() => void handleStartTxAdminWeb()}
-                    disabled={busy || !status.runtimeInstalled || status.running}
-                    title="Khởi chạy giao diện Web Dashboard localhost:40120 (txAdmin)"
-                  >
-                    <Globe size={14} />
-                    <span>Mở Web FX (40120)</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="glass-btn"
+                    className={`glass-btn ${status.running ? "" : "primary"}`}
                     onClick={() => void handleToggleServer()}
                     disabled={busy || !status.runtimeInstalled}
                   >
@@ -518,13 +525,36 @@ export default function AdminApp() {
                     <span>
                       {status.running
                         ? t.serverManager.stopServer
-                        : "Chạy thẳng .cfg"}
+                        : t.serverManager.startServer}
                     </span>
                   </button>
                 </div>
               </div>
 
               <div className="panel-body">
+                {/* Always-live built-in DFive Admin Web Dashboard Banner (txAdmin-style) */}
+                <div className="txadmin-banner">
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <Globe size={18} color="#86efac" />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        DFive Admin Web Dashboard đang hoạt động tại {webDashboardUrl}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        CPU: {metrics.cpuPercent.toFixed(1)}% • RAM: {metrics.ramUsedMb}/{metrics.ramTotalMb} MB • Online: {playersCount} người chơi • Không cần đăng nhập Cfx.re
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="glass-btn primary"
+                    onClick={() => void handleOpenDFiveAdminWeb()}
+                  >
+                    <ExternalLink size={14} />
+                    <span>Mở Web Dashboard ({config.webPort || 40120})</span>
+                  </button>
+                </div>
+
                 <div className="fx-status-strip">
                   <div className="fx-status-item">
                     <Server size={15} />
@@ -562,32 +592,6 @@ export default function AdminApp() {
                     </span>
                   </div>
                 </div>
-
-                {txAdmin && status.running && (
-                  <div className="txadmin-banner">
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <Globe size={18} color="#86efac" />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>
-                          FXServer Web Dashboard đang chạy tại {txAdmin.url}
-                        </div>
-                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                          {txAdmin.pin
-                            ? `Mã PIN thiết lập txAdmin: ${txAdmin.pin}`
-                            : "Xem mã PIN 4 số ở khung Console bên dưới nếu đây là lần thiết lập đầu tiên."}
-                        </div>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="glass-btn primary"
-                      onClick={() => void openExternalUrl(txAdmin.url)}
-                    >
-                      <ExternalLink size={14} />
-                      <span>Mở Dashboard trình duyệt</span>
-                    </button>
-                  </div>
-                )}
 
                 {progress && (
                   <div className="fx-progress-bar-wrap">
@@ -935,6 +939,24 @@ export default function AdminApp() {
                     placeholder={t.settings.authApiPlaceholder}
                     onChange={(e) =>
                       setConfig((p) => ({ ...p, authApiUrl: e.target.value }))
+                    }
+                  />
+                </div>
+
+                <div className="field-group">
+                  <div className="field-label-row">
+                    <span>FXServer Artifact URL (server.7z / server.zip)</span>
+                  </div>
+                  <input
+                    type="text"
+                    className="glass-input"
+                    value={config.fxserverArtifactUrl}
+                    placeholder={DEFAULT_ARTIFACT_7Z}
+                    onChange={(e) =>
+                      setConfig((p) => ({
+                        ...p,
+                        fxserverArtifactUrl: e.target.value,
+                      }))
                     }
                   />
                 </div>
