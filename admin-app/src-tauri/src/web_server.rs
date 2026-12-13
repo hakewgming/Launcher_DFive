@@ -72,9 +72,9 @@ async fn api_console(
     Json(body): Json<ConsoleCmdBody>,
 ) -> Json<ApiMsg> {
     match st.fx.send_command(&body.command) {
-        Ok(_) => Json(ApiMsg {
+        Ok(msg) => Json(ApiMsg {
             ok: true,
-            message: "Command sent".to_string(),
+            message: msg,
         }),
         Err(e) => Json(ApiMsg {
             ok: false,
@@ -111,9 +111,13 @@ async fn api_resource_action(
 ) -> Json<ApiMsg> {
     let cmd = format!("{} {}", body.action.trim(), body.resource.trim());
     match st.fx.send_command(&cmd) {
-        Ok(_) => Json(ApiMsg {
+        Ok(reply) => Json(ApiMsg {
             ok: true,
-            message: format!("Đã gửi lệnh: {cmd}"),
+            message: if reply.is_empty() {
+                format!("Đã thực thi: {cmd}")
+            } else {
+                reply
+            },
         }),
         Err(e) => Json(ApiMsg { ok: false, message: e }),
     }
@@ -273,20 +277,28 @@ function showTab(id,el){
   el.classList.add('active');
   if(id==='cfg') loadCfg();
 }
+function toast(msg){
+  let el=document.getElementById('toastBox');
+  if(!el){el=document.createElement('div');el.id='toastBox';el.style='position:fixed;bottom:20px;right:20px;background:#161d2f;border:1px solid #ff7a18;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:99;max-width:420px;white-space:pre-wrap;box-shadow:0 10px 30px rgba(0,0,0,.5)';document.body.appendChild(el);}
+  el.textContent=msg; el.style.display='block';
+  clearTimeout(window._tt); window._tt=setTimeout(()=>el.style.display='none',3500);
+}
 async function srvAction(act){
   const r=await fetch('/api/server/'+act,{method:'POST'}).then(x=>x.json());
-  alert(r.message); refresh();
+  toast(r.message); refresh();
 }
 async function sendRaw(cmd){
-  await fetch('/api/console',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:cmd})});
+  const r=await fetch('/api/console',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command:cmd})}).then(x=>x.json());
+  toast(r.message||('Đã gửi: '+cmd)); refreshLogs(); refresh();
 }
 async function sendCmd(){
   const inp=document.getElementById('cmdInput');
   if(!inp.value.trim())return;
-  await sendRaw(inp.value); inp.value=''; refreshLogs();
+  await sendRaw(inp.value); inp.value='';
 }
 async function resAct(action,resource){
-  await fetch('/api/resources/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,resource})});
+  const r=await fetch('/api/resources/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,resource})}).then(x=>x.json());
+  toast(r.message||('Đã thực thi: '+action+' '+resource)); refreshLogs();
 }
 async function loadCfg(){
   const d=await fetch('/api/cfg').then(x=>x.json());
