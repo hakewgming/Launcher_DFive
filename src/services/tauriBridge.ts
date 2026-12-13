@@ -307,3 +307,108 @@ export async function windowStartDragging(): Promise<void> {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   await getCurrentWindow().startDragging();
 }
+
+/* ================= Local server.zip, txAdmin Web Dashboard & File/CFG Manager ================= */
+
+export interface TxAdminReadyPayload {
+  url: string;
+  pin: string | null;
+}
+
+export interface ServerFileEntry {
+  name: string;
+  relPath: string;
+  isDir: boolean;
+  size: number;
+}
+
+export async function pickZipFileDialog(title: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title,
+    filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function importFxServerZip(
+  zipPath: string,
+  serverDir: string,
+  onProgress: (p: FxInstallProgress) => void
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Nhập server.zip chỉ hoạt động trên bản Desktop Windows.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<FxInstallProgress>("fxserver-progress", (ev) =>
+    onProgress(ev.payload)
+  );
+  try {
+    return await invoke<string>("import_fxserver_zip", { zipPath, serverDir });
+  } finally {
+    unlisten();
+  }
+}
+
+export async function startFxServerTxAdmin(
+  serverDir: string,
+  txPort = 40120
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("FXServer Web Dashboard chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("start_fxserver_txadmin", { serverDir, txPort });
+}
+
+export async function listenTxAdminReady(
+  onReady: (payload: TxAdminReadyPayload) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<TxAdminReadyPayload>("txadmin-ready", (ev) =>
+    onReady(ev.payload)
+  );
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
+
+export async function readServerCfg(serverDir: string): Promise<string> {
+  if (!isTauriRuntime()) return "";
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("read_server_cfg", { serverDir });
+}
+
+export async function writeServerCfg(
+  serverDir: string,
+  content: string
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Lưu server.cfg chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("write_server_cfg", { serverDir, content });
+}
+
+export async function listServerFiles(
+  serverDir: string,
+  relPath: string
+): Promise<ServerFileEntry[]> {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<ServerFileEntry[]>("list_server_files", {
+    serverDir,
+    relPath,
+  });
+}
