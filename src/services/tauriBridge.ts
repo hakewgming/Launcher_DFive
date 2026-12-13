@@ -437,3 +437,60 @@ export async function listServerFiles(
     relPath,
   });
 }
+
+/* ================= App Self-Updater (GitHub Releases in-place /S upgrade) ================= */
+
+export interface SelfUpdateCheckResult {
+  updateAvailable: boolean;
+  currentSha: string;
+  latestSha: string;
+  version: string;
+  downloadUrl: string;
+  apiAssetUrl: string;
+  notes: string;
+}
+
+export interface SelfUpdateProgress {
+  stage: string;
+  progress: number;
+  message: string;
+}
+
+export async function checkAppSelfUpdate(
+  repo: string,
+  releaseTag: string,
+  githubToken?: string
+): Promise<SelfUpdateCheckResult | null> {
+  if (!isTauriRuntime()) return null;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<SelfUpdateCheckResult>("check_app_self_update", {
+    repo,
+    releaseTag,
+    githubToken: githubToken ?? null,
+  });
+}
+
+export async function installAppSelfUpdate(
+  downloadUrl: string,
+  apiAssetUrl: string,
+  onProgress: (p: SelfUpdateProgress) => void,
+  githubToken?: string
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Tự cập nhật chỉ hoạt động trên ứng dụng Desktop Windows.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<SelfUpdateProgress>("app-update-progress", (ev) =>
+    onProgress(ev.payload)
+  );
+  try {
+    return await invoke<string>("install_app_self_update", {
+      downloadUrl,
+      apiAssetUrl,
+      githubToken: githubToken ?? null,
+    });
+  } finally {
+    unlisten();
+  }
+}
