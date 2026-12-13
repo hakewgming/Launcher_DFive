@@ -12,6 +12,3 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
-
-# VMP local clone (if cloned into vmp-rebrand/vmp-src)
-vmp-rebrand/vmp-src/

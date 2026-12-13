@@ -55,18 +55,25 @@ export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
             alignItems: "flex-start",
           }}
         >
-          <div>
-            <h2 style={{ fontSize: 20, fontWeight: 700 }}>{t.auth.title}</h2>
-            <p
-              style={{
-                fontSize: 12.5,
-                color: "var(--text-muted)",
-                marginTop: 4,
-                lineHeight: 1.45,
-              }}
-            >
-              {t.auth.subtitle}
-            </p>
+          <div className="login-brand-row">
+            <img
+              src="/brand/dfive-icon.png"
+              alt="DFive"
+              className="login-brand-icon"
+            />
+            <div>
+              <h2 style={{ fontSize: 19, fontWeight: 700 }}>{t.auth.title}</h2>
+              <p
+                style={{
+                  fontSize: 12,
+                  color: "var(--text-muted)",
+                  marginTop: 4,
+                  lineHeight: 1.45,
+                }}
+              >
+                {t.auth.subtitle}
+              </p>
+            </div>
           </div>
           <button
             type="button"

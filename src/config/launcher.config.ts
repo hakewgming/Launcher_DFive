@@ -1,8 +1,8 @@
 import type { HeroFeedItem, NotificationItem } from "@/types/launcher";
 
 /**
- * Central configuration for DFive Launcher.
- * Edit these values to point to your own FXServer/VMP server, Auth API, CDN, and Discord App.
+ * Central configuration for DFive Launcher (Dual Fate Roleplay).
+ * Edit these values to point to your own server, Auth API, CDN, and Discord App.
  */
 export const LAUNCHER_CONFIG = {
   brandName: "DFive",
@@ -11,10 +11,10 @@ export const LAUNCHER_CONFIG = {
 
   /** Main Direct Connect server (no public server browser) */
   mainServer: {
-    name: "DFive Roleplay • Season 2",
+    name: "Dual Fate Roleplay • DFive",
     host: "127.0.0.1", // Change to your server IP or domain (e.g. play.dfive.vn)
     port: 30120,
-    protocol: "dfive" as "dfive" | "vmp", // Matches LINK_PROTOCOL in v-mp/vmp LauncherConfig.h
+    protocol: "dfive" as const,
     demoFallbackPlayers: 142,
     demoFallbackMaxPlayers: 200,
     demoFallbackPing: 18,
@@ -58,25 +58,25 @@ export const HERO_FEED_ITEMS: HeroFeedItem[] = [
     category: "server",
     badgeVi: "SERVER CHÍNH",
     badgeEn: "MAIN SERVER",
-    titleVi: "DFive Roleplay • Season 2",
-    titleEn: "DFive Roleplay • Season 2",
-    subtitleVi: "Los Santos • Direct Connect",
-    subtitleEn: "Los Santos • Direct Connect",
+    titleVi: "Dual Fate Roleplay • Season 2",
+    titleEn: "Dual Fate Roleplay • Season 2",
+    subtitleVi: "DFive • Los Santos • Direct Connect",
+    subtitleEn: "DFive • Los Santos • Direct Connect",
     descriptionVi:
-      "Trải nghiệm thành phố nhập vai thế hệ mới trên nền tảng VMP tùy biến. Tối ưu FPS mượt mà, đồng bộ tự động và kết nối thẳng chỉ với một cú nhấp.",
+      "Trải nghiệm thành phố nhập vai thế hệ mới trên nền tảng DFive độc quyền. Tối ưu FPS mượt mà, đồng bộ tự động và kết nối thẳng chỉ với một cú nhấp.",
     descriptionEn:
-      "Experience next-gen roleplay built on a customized VMP framework. Smooth FPS optimization, automatic updates, and one-click direct connect.",
+      "Experience next-gen roleplay built on the exclusive DFive platform. Smooth FPS optimization, automatic updates, and one-click direct connect.",
     date: "LIVE",
     artwork: "/artworks/hero-main.jpg",
     highlightsVi: [
       "Kết nối trực tiếp ổn định, không cần tìm qua danh sách server công cộng",
       "Hệ thống kinh tế, nghề nghiệp và băng đảng cân bằng cho Season 2",
-      "Đồng bộ tài nguyên & tự động cập nhật client ngay trên Launcher",
+      "Đồng bộ tài nguyên & tự động cập nhật client ngay trên DFive Launcher",
     ],
     highlightsEn: [
       "Direct connect to the main server without public browser clutter",
       "Rebalanced economy, jobs, and faction systems for Season 2",
-      "Automatic client synchronization directly inside the launcher",
+      "Automatic client synchronization directly inside DFive Launcher",
     ],
   },
   {

@@ -62,11 +62,17 @@ export function HeroSection({
       </div>
 
       <div>
-        <h1 className="hero-brand-heading">
-          <span>
-            {activeItem.category === "server" ? "DFIVE LAUNCHER" : titleText}
-          </span>
-        </h1>
+        {activeItem.category === "server" ? (
+          <img
+            src="/brand/dfive-wordmark.png"
+            alt="Dual Fate Roleplay"
+            className="hero-wordmark-logo"
+          />
+        ) : (
+          <h1 className="hero-brand-heading">
+            <span>{titleText}</span>
+          </h1>
+        )}
         <p className="hero-subtitle-line">{subtitleText}</p>
       </div>
 
