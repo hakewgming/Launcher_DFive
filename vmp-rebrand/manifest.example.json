@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "releaseNotes": "DFive Client v1.0.0 based on v-mp/vmp",
+  "files": [
+    {
+      "path": "DFive.exe",
+      "url": "https://cdn.dfive.vn/updates/1.0.0/DFive.exe",
+      "sha256": "REPLACE_WITH_SHA256_HASH",
+      "size": 0
+    },
+    {
+      "path": "DFive.app/CitizenFX.ini",
+      "url": "https://cdn.dfive.vn/updates/1.0.0/CitizenFX.ini",
+      "sha256": "REPLACE_WITH_SHA256_HASH",
+      "size": 0
+    }
+  ]
+}

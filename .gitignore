@@ -1,0 +1,17 @@
+# Dependencies & builds
+node_modules/
+dist/
+src-tauri/target/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & local overrides
+.env
+.env.local
+.env.*.local
+
+# VMP local clone (if cloned into vmp-rebrand/vmp-src)
+vmp-rebrand/vmp-src/

@@ -1,0 +1,150 @@
+import { useState, type FormEvent } from "react";
+import { Loader2, Lock, User, X } from "lucide-react";
+import { LAUNCHER_CONFIG } from "@/config/launcher.config";
+import { getTranslations } from "@/i18n/translations";
+import { loginWithCredentials, saveSession } from "@/services/authApi";
+import type { Language, UserProfile } from "@/types/launcher";
+
+interface LoginModalProps {
+  language: Language;
+  onSuccess: (user: UserProfile) => void;
+  onClose: () => void;
+}
+
+export function LoginModal({ language, onSuccess, onClose }: LoginModalProps) {
+  const t = getTranslations(language);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isDemoMode = !LAUNCHER_CONFIG.authApi.baseUrl.trim();
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!username.trim() || !password.trim()) {
+      setError(t.auth.errorEmpty);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const user = await loginWithCredentials(username, password);
+      saveSession(user, remember);
+      onSuccess(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form
+        className="login-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => void handleSubmit(e)}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: 20, fontWeight: 700 }}>{t.auth.title}</h2>
+            <p
+              style={{
+                fontSize: 12.5,
+                color: "var(--text-muted)",
+                marginTop: 4,
+                lineHeight: 1.45,
+              }}
+            >
+              {t.auth.subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="icon-circle-btn"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {isDemoMode && <div className="demo-hint-box">{t.auth.demoHint}</div>}
+
+        <div className="field-group">
+          <label className="field-label-row" htmlFor="dfive-username">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <User size={13} /> {t.auth.usernameLabel}
+            </span>
+          </label>
+          <input
+            id="dfive-username"
+            type="text"
+            className="glass-input"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder={t.auth.usernamePlaceholder}
+            autoFocus
+          />
+        </div>
+
+        <div className="field-group">
+          <label className="field-label-row" htmlFor="dfive-password">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Lock size={13} /> {t.auth.passwordLabel}
+            </span>
+          </label>
+          <input
+            id="dfive-password"
+            type="password"
+            className="glass-input"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={t.auth.passwordPlaceholder}
+          />
+        </div>
+
+        <label
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            fontSize: 12.5,
+            color: "var(--text-secondary)",
+            cursor: "pointer",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <span>{t.auth.rememberMe}</span>
+        </label>
+
+        {error && (
+          <div style={{ fontSize: 12.5, color: "#fca5a5" }}>{error}</div>
+        )}
+
+        <button
+          type="submit"
+          className="glass-btn primary"
+          style={{ justifyContent: "center", height: 46, borderRadius: 999 }}
+          disabled={loading}
+        >
+          {loading ? <Loader2 size={16} className="spin" /> : null}
+          <span>{t.auth.submit}</span>
+        </button>
+      </form>
+    </div>
+  );
+}
