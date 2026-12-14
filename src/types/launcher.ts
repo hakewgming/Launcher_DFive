@@ -105,12 +105,18 @@ export interface UpdateProgress {
   currentFile?: string | null;
 }
 
+export interface ResourceEntry {
+  name: string;
+  state: string;
+}
+
 export interface FxServerStatusInfo {
   serverDir: string;
   runtimeInstalled: boolean;
   configExists: boolean;
   running: boolean;
   installedResources: string[];
+  resources?: ResourceEntry[];
   detectedFramework: string | null;
 }
 

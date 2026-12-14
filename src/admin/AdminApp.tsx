@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -30,6 +30,7 @@ import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { RecipeDeployerWizard } from "@/admin/RecipeDeployerWizard";
 import { getTranslations } from "@/i18n/translations";
 import {
+  executeResourceAction,
   getFxServerStatus,
   getLivePlayers,
   getSystemMetrics,
@@ -58,6 +59,94 @@ import type {
   FxServerStatusInfo,
   RecipeDeployResult,
 } from "@/types/launcher";
+
+const CARET_COLORS: Record<string, string> = {
+  "0": "#cbd5e1",
+  "1": "#f87171",
+  "2": "#4ade80",
+  "3": "#fbbf24",
+  "4": "#60a5fa",
+  "5": "#38bdf8",
+  "6": "#c084fc",
+  "7": "#f8fafc",
+  "8": "#ef4444",
+  "9": "#f472b6",
+};
+
+function renderColoredLogLine(line: string, key: number) {
+  if (/\^[0-9]/.test(line)) {
+    const parts = line.split(/(\^[0-9])/);
+    let currentColor: string | undefined;
+    const nodes: ReactNode[] = [];
+    parts.forEach((p, idx) => {
+      if (/^\^[0-9]$/.test(p)) {
+        currentColor = CARET_COLORS[p[1]];
+      } else if (p) {
+        nodes.push(
+          <span key={idx} style={currentColor ? { color: currentColor } : undefined}>
+            {p}
+          </span>
+        );
+      }
+    });
+    return (
+      <div key={key} style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        {nodes}
+      </div>
+    );
+  }
+
+  const low = line.toLowerCase();
+  let color = "#cbd5e1";
+  let fontWeight: number | undefined;
+  if (line.startsWith("> ")) {
+    color = "#38bdf8";
+    fontWeight = 700;
+  } else if (
+    low.includes("started resource") ||
+    line.includes("▶") ||
+    low.includes("đã start") ||
+    low.includes("successfully") ||
+    low.includes("database connected")
+  ) {
+    color = "#4ade80";
+  } else if (
+    low.includes("stopped resource") ||
+    line.includes("⏹") ||
+    low.includes("đã stop") ||
+    low.includes("script error") ||
+    low.includes("[err]") ||
+    low.includes("error") ||
+    low.includes("failed") ||
+    low.includes("couldn't start")
+  ) {
+    color = "#f87171";
+  } else if (
+    low.includes("warn") ||
+    line.includes("🔄") ||
+    line.includes("♻") ||
+    low.includes("restarting") ||
+    low.includes("refresh")
+  ) {
+    color = "#fbbf24";
+  } else if (
+    line.startsWith("[DFive Admin]") ||
+    line.includes("[citizen-server-impl]")
+  ) {
+    color = "#38bdf8";
+  } else if (line.includes("[script:") || line.includes("[c-scripting-core]")) {
+    color = "#c084fc";
+  }
+
+  return (
+    <div
+      key={key}
+      style={{ color, fontWeight, whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+    >
+      {line}
+    </div>
+  );
+}
 
 const DEFAULT_ARTIFACT_7Z =
   "https://cfx-downloads.akamaized.net/prod/01a23105-9ad4-74c6-a1bf-97e6515e5948/server.7z";
@@ -123,6 +212,9 @@ export default function AdminApp() {
   const [progress, setProgress] = useState<FxInstallProgress | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [consoleInput, setConsoleInput] = useState("");
+  const [fxSubTab, setFxSubTab] = useState<"console" | "scripts">("console");
+  const [scriptSearch, setScriptSearch] = useState("");
+  const [scriptBusy, setScriptBusy] = useState<string | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -340,12 +432,38 @@ export default function AdminApp() {
 
   const handleSendCmd = async () => {
     if (!consoleInput.trim()) return;
+    const cmd = consoleInput.trim();
     try {
-      await sendFxServerCommand(consoleInput);
-      setLogs((prev) => [...prev.slice(-200), `> ${consoleInput}`]);
+      await sendFxServerCommand(cmd);
       setConsoleInput("");
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleResourceAction = async (
+    action: "start" | "stop" | "restart" | "refresh",
+    resourceName: string
+  ) => {
+    const busyKey = `${action}:${resourceName}`;
+    setScriptBusy(busyKey);
+    try {
+      const msg = await executeResourceAction(action, resourceName);
+      showToast(msg || `Đã thực thi ${action} ${resourceName}`);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setScriptBusy(null);
     }
   };
 
@@ -640,43 +758,221 @@ export default function AdminApp() {
                 )}
 
                 <div className="field-group" style={{ flex: 1 }}>
-                  <div className="field-label-row">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <Terminal size={14} /> {t.serverManager.consoleTitle}
-                    </span>
-                  </div>
-                  <div className="fx-console-box" style={{ height: 260 }}>
-                    {logs.length === 0 ? (
-                      <span style={{ color: "var(--text-muted)" }}>
-                        [DFive Admin] Chưa có log — hãy vào tab &quot;Cài Recipe (5 bước)&quot; để cài đặt QBCore / Qbox / ESX đầy đủ script rồi bấm &quot;Chạy FXServer&quot;.
-                      </span>
-                    ) : (
-                      logs.map((line, i) => <div key={i}>{line}</div>)
+                  <div
+                    className="field-label-row"
+                    style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}
+                  >
+                    <div style={{ display: "inline-flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`glass-btn ${fxSubTab === "console" ? "primary" : ""}`}
+                        style={{ height: 30, padding: "0 12px", fontSize: 12 }}
+                        onClick={() => setFxSubTab("console")}
+                      >
+                        <Terminal size={13} />
+                        <span>{t.serverManager.consoleTitle}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`glass-btn ${fxSubTab === "scripts" ? "primary" : ""}`}
+                        style={{ height: 30, padding: "0 12px", fontSize: 12 }}
+                        onClick={() => {
+                          setFxSubTab("scripts");
+                          void refreshStatus(
+                            config.fxServerPath,
+                            effectiveDataDir,
+                            config.serverPort
+                          );
+                        }}
+                      >
+                        <Server size={13} />
+                        <span>
+                          Scripts ({(status.resources ?? status.installedResources).length})
+                        </span>
+                      </button>
+                    </div>
+
+                    {fxSubTab === "scripts" && (
+                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                        <input
+                          type="text"
+                          className="glass-input"
+                          style={{ height: 30, width: 190, fontSize: 12, padding: "0 10px" }}
+                          value={scriptSearch}
+                          onChange={(e) => setScriptSearch(e.target.value)}
+                          placeholder="Tìm tên script..."
+                        />
+                        <button
+                          type="button"
+                          className="glass-btn"
+                          style={{ height: 30, padding: "0 10px", fontSize: 12 }}
+                          disabled={!status.running || scriptBusy !== null}
+                          onClick={() => void handleResourceAction("refresh", "")}
+                        >
+                          <RefreshCw size={12} />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
                     )}
-                    <div ref={consoleEndRef} />
                   </div>
-                  <div className="field-row">
-                    <input
-                      type="text"
-                      className="glass-input"
-                      value={consoleInput}
-                      onChange={(e) => setConsoleInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void handleSendCmd();
-                      }}
-                      placeholder={t.serverManager.consolePlaceholder}
-                      disabled={!status.running}
-                    />
-                    <button
-                      type="button"
-                      className="glass-btn"
-                      onClick={() => void handleSendCmd()}
-                      disabled={!status.running || !consoleInput.trim()}
+
+                  {fxSubTab === "console" ? (
+                    <>
+                      <div className="fx-console-box" style={{ height: 260 }}>
+                        {logs.length === 0 ? (
+                          <span style={{ color: "var(--text-muted)" }}>
+                            [DFive Admin] Chưa có log — hãy vào tab &quot;Cài Recipe (5 bước)&quot; để cài đặt QBCore / Qbox / ESX đầy đủ script rồi bấm &quot;Chạy FXServer&quot;.
+                          </span>
+                        ) : (
+                          logs.map((line, i) => renderColoredLogLine(line, i))
+                        )}
+                        <div ref={consoleEndRef} />
+                      </div>
+                      <div className="field-row">
+                        <input
+                          type="text"
+                          className="glass-input"
+                          value={consoleInput}
+                          onChange={(e) => setConsoleInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleSendCmd();
+                          }}
+                          placeholder={t.serverManager.consolePlaceholder}
+                          disabled={!status.running}
+                        />
+                        <button
+                          type="button"
+                          className="glass-btn"
+                          onClick={() => void handleSendCmd()}
+                          disabled={!status.running || !consoleInput.trim()}
+                        >
+                          <Send size={14} />
+                          <span>{t.serverManager.sendCmd}</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      className="fx-console-box"
+                      style={{ height: 304, padding: 8, overflowY: "auto" }}
                     >
-                      <Send size={14} />
-                      <span>{t.serverManager.sendCmd}</span>
-                    </button>
-                  </div>
+                      {(() => {
+                        const list =
+                          status.resources && status.resources.length > 0
+                            ? status.resources
+                            : status.installedResources.map((name) => ({
+                                name,
+                                state: "stopped",
+                              }));
+                        const q = scriptSearch.trim().toLowerCase();
+                        const filtered = q
+                          ? list.filter((r) => r.name.toLowerCase().includes(q))
+                          : list;
+                        if (filtered.length === 0) {
+                          return (
+                            <div style={{ padding: 12, color: "var(--text-muted)" }}>
+                              Chưa tìm thấy script nào trong thư mục resources/.
+                            </div>
+                          );
+                        }
+                        return filtered.map((item) => {
+                          const isStarted =
+                            item.state === "started" || item.state === "starting";
+                          return (
+                            <div
+                              key={item.name}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                padding: "7px 10px",
+                                borderBottom: "1px solid rgba(255,255,255,0.06)",
+                                gap: 10,
+                              }}
+                            >
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span
+                                  style={{
+                                    padding: "2px 8px",
+                                    borderRadius: 999,
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    textTransform: "uppercase",
+                                    background: isStarted
+                                      ? "rgba(34,197,94,0.18)"
+                                      : "rgba(239,68,68,0.18)",
+                                    color: isStarted ? "#86efac" : "#fca5a5",
+                                  }}
+                                >
+                                  {item.state}
+                                </span>
+                                <span style={{ fontSize: 13, fontWeight: 600 }}>
+                                  {item.name}
+                                </span>
+                              </div>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                {isStarted ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="glass-btn"
+                                      style={{
+                                        height: 26,
+                                        padding: "0 10px",
+                                        fontSize: 11,
+                                        color: "#fde68a",
+                                      }}
+                                      disabled={!status.running || scriptBusy !== null}
+                                      onClick={() =>
+                                        void handleResourceAction("restart", item.name)
+                                      }
+                                    >
+                                      Restart
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="glass-btn"
+                                      style={{
+                                        height: 26,
+                                        padding: "0 10px",
+                                        fontSize: 11,
+                                        color: "#fca5a5",
+                                        borderColor: "rgba(239,68,68,0.4)",
+                                      }}
+                                      disabled={!status.running || scriptBusy !== null}
+                                      onClick={() =>
+                                        void handleResourceAction("stop", item.name)
+                                      }
+                                    >
+                                      Stop
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="glass-btn"
+                                    style={{
+                                      height: 26,
+                                      padding: "0 10px",
+                                      fontSize: 11,
+                                      color: "#86efac",
+                                      borderColor: "rgba(34,197,94,0.4)",
+                                    }}
+                                    disabled={!status.running || scriptBusy !== null}
+                                    onClick={() =>
+                                      void handleResourceAction("start", item.name)
+                                    }
+                                  >
+                                    Start
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  )}
                 </div>
               </div>
             </>

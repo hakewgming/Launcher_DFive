@@ -16,7 +16,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(fx_state)
-        .setup(move |_app| {
+        .setup(move |app| {
+            web_state.set_app_handle(app.handle().clone());
             let cfg = read_admin_config_sync();
             web_server::spawn_web_dashboard(web_state, cfg.web_port);
             Ok(())
@@ -42,6 +43,7 @@ pub fn run() {
             fxserver::start_fxserver,
             fxserver::stop_fxserver,
             fxserver::send_fxserver_command,
+            fxserver::resource_action,
             fxserver::read_server_cfg,
             fxserver::write_server_cfg,
             fxserver::list_server_files,

@@ -1,12 +1,13 @@
 use crate::admin_config::DEFAULT_FXSERVER_7Z_URL;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::net::UdpSocket;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::System;
 use tauri::{AppHandle, Emitter};
@@ -33,13 +34,23 @@ pub fn strip_ansi(input: &str) -> String {
     out
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceEntry {
+    pub name: String,
+    pub state: String, // "started" | "stopped" | "starting" | "stopping" | "missing" | "unknown"
+}
+
 #[derive(Clone)]
 pub struct FxServerState {
     pub child: Arc<Mutex<Option<Child>>>,
     pub logs: Arc<Mutex<Vec<String>>>,
     pub started_at: Arc<Mutex<Option<Instant>>>,
     pub rcon_password: Arc<Mutex<String>>,
+    pub bridge_token: Arc<Mutex<String>>,
     pub server_port: Arc<Mutex<u16>>,
+    pub resource_states: Arc<Mutex<HashMap<String, String>>>,
+    pub app_handle: Arc<Mutex<Option<AppHandle>>>,
 }
 
 impl FxServerState {
@@ -49,17 +60,54 @@ impl FxServerState {
             logs: Arc::new(Mutex::new(Vec::new())),
             started_at: Arc::new(Mutex::new(None)),
             rcon_password: Arc::new(Mutex::new(String::new())),
+            bridge_token: Arc::new(Mutex::new(String::new())),
             server_port: Arc::new(Mutex::new(30120)),
+            resource_states: Arc::new(Mutex::new(HashMap::new())),
+            app_handle: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn set_app_handle(&self, handle: AppHandle) {
+        if let Ok(mut guard) = self.app_handle.lock() {
+            *guard = Some(handle);
         }
     }
 
     pub fn push_log(&self, line: String) {
         let clean = strip_ansi(&line);
+
+        // Opportunistically track Started / Stopped resource lines from FXServer stdout
+        if let Some(rest) = clean.split("Started resource ").nth(1) {
+            if let Some(res_name) = rest.split_whitespace().next() {
+                let name = res_name.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '-');
+                if !name.is_empty() && name != "dfive_bridge" {
+                    if let Ok(mut map) = self.resource_states.lock() {
+                        map.insert(name.to_string(), "started".to_string());
+                    }
+                }
+            }
+        } else if let Some(rest) = clean.split("Stopped resource ").nth(1) {
+            if let Some(res_name) = rest.split_whitespace().next() {
+                let name = res_name.trim_matches(|c: char| !c.is_alphanumeric() && c != '_' && c != '-');
+                if !name.is_empty() && name != "dfive_bridge" {
+                    if let Ok(mut map) = self.resource_states.lock() {
+                        map.insert(name.to_string(), "stopped".to_string());
+                    }
+                }
+            }
+        }
+
         if let Ok(mut guard) = self.logs.lock() {
-            guard.push(clean);
+            guard.push(clean.clone());
             if guard.len() > 500 {
                 let drain_n = guard.len() - 500;
                 guard.drain(0..drain_n);
+            }
+        }
+
+        if let Ok(guard) = self.app_handle.lock() {
+            if let Some(ref handle) = *guard {
+                let _ = handle.emit("fxserver-log", clean);
             }
         }
     }
@@ -73,6 +121,9 @@ impl FxServerState {
                         *guard = None;
                         if let Ok(mut s) = self.started_at.lock() {
                             *s = None;
+                        }
+                        if let Ok(mut map) = self.resource_states.lock() {
+                            map.clear();
                         }
                     }
                 }
@@ -92,9 +143,66 @@ impl FxServerState {
             .unwrap_or(0)
     }
 
-    /// Sends a command to FXServer via native UDP RCON first (100% reliable on Windows),
-    /// falling back to CRLF piped stdin if RCON is unavailable.
-    pub fn send_command(&self, command: &str) -> Result<String, String> {
+    pub fn update_resource_states_from_list(&self, list: &[ResourceEntry]) {
+        if let Ok(mut map) = self.resource_states.lock() {
+            map.clear();
+            for item in list {
+                map.insert(item.name.clone(), item.state.clone());
+            }
+        }
+    }
+
+    /// Queries the internal `dfive_bridge` HTTP endpoint inside FXServer for live resource states.
+    pub async fn fetch_live_resources(&self) -> Option<Vec<ResourceEntry>> {
+        if !self.is_running() {
+            return None;
+        }
+        let token = self.bridge_token.lock().map(|g| g.clone()).unwrap_or_default();
+        let port = self.server_port.lock().map(|g| *g).unwrap_or(30120);
+        if token.is_empty() {
+            return None;
+        }
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(1500))
+            .build()
+            .ok()?;
+
+        let url = format!("http://127.0.0.1:{port}/dfive_bridge/resources");
+        let resp = client
+            .get(&url)
+            .header("X-DFive-Token", &token)
+            .send()
+            .await
+            .ok()?;
+
+        if !resp.status().is_success() {
+            return None;
+        }
+
+        let val: serde_json::Value = resp.json().await.ok()?;
+        let arr = val.get("resources")?.as_array()?;
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            if let (Some(name), Some(state)) = (
+                item.get("name").and_then(|v| v.as_str()),
+                item.get("state").and_then(|v| v.as_str()),
+            ) {
+                out.push(ResourceEntry {
+                    name: name.to_string(),
+                    state: state.to_string(),
+                });
+            }
+        }
+        self.update_resource_states_from_list(&out);
+        Some(out)
+    }
+
+    /// Sends a command to FXServer via:
+    /// 1) Internal `dfive_bridge` HTTP handler (native `ExecuteCommand`, 100% reliable on Windows)
+    /// 2) Native FXServer UDP RCON fallback
+    /// 3) Piped CRLF stdin fallback
+    pub async fn send_command_async(&self, command: &str) -> Result<String, String> {
         let clean_cmd = command.trim();
         if clean_cmd.is_empty() {
             return Err("Lệnh trống.".to_string());
@@ -105,15 +213,48 @@ impl FxServerState {
 
         self.push_log(format!("> {clean_cmd}"));
 
-        // 1. Try native FXServer UDP RCON on 127.0.0.1:<port>
-        let pass = self.rcon_password.lock().map(|g| g.clone()).unwrap_or_default();
+        let token = self.bridge_token.lock().map(|g| g.clone()).unwrap_or_default();
         let port = self.server_port.lock().map(|g| *g).unwrap_or(30120);
 
+        // 1. Primary: dfive_bridge HTTP ExecuteCommand (exact same native API as txAdmin)
+        if !token.is_empty() {
+            if let Ok(client) = reqwest::Client::builder()
+                .timeout(Duration::from_secs(3))
+                .build()
+            {
+                let url = format!("http://127.0.0.1:{port}/dfive_bridge/exec");
+                if let Ok(resp) = client
+                    .post(&url)
+                    .header("X-DFive-Token", &token)
+                    .json(&serde_json::json!({ "command": clean_cmd }))
+                    .send()
+                    .await
+                {
+                    if resp.status().is_success() {
+                        // Brief settle pause for resource state transitions (ensure/stop/restart/refresh)
+                        let lower = clean_cmd.to_lowercase();
+                        if lower.starts_with("ensure ")
+                            || lower.starts_with("start ")
+                            || lower.starts_with("stop ")
+                            || lower.starts_with("restart ")
+                            || lower == "refresh"
+                        {
+                            tokio::time::sleep(Duration::from_millis(220)).await;
+                            let _ = self.fetch_live_resources().await;
+                        }
+                        return Ok(format!("Đã thực thi lệnh: {clean_cmd}"));
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: native FXServer UDP RCON on 127.0.0.1:<port>
+        let pass = self.rcon_password.lock().map(|g| g.clone()).unwrap_or_default();
         if !pass.is_empty() {
             if let Ok(sock) = UdpSocket::bind("127.0.0.1:0") {
-                let _ = sock.set_read_timeout(Some(Duration::from_millis(1200)));
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(1000)));
                 let mut packet = vec![0xff, 0xff, 0xff, 0xff];
-                packet.extend_from_slice(format!("rcon {pass} {clean_cmd}").as_bytes());
+                packet.extend_from_slice(format!("rcon {pass} {clean_cmd}\n").as_bytes());
                 if sock.send_to(&packet, format!("127.0.0.1:{port}")).is_ok() {
                     let mut buf = [0u8; 8192];
                     if let Ok((n, _)) = sock.recv_from(&mut buf) {
@@ -135,7 +276,7 @@ impl FxServerState {
             }
         }
 
-        // 2. Fallback: write CRLF to piped stdin
+        // 3. Fallback: write CRLF to piped stdin
         let mut guard = self.child.lock().map_err(|e| e.to_string())?;
         if let Some(ref mut child) = *guard {
             if let Some(ref mut stdin) = child.stdin {
@@ -155,7 +296,10 @@ impl FxServerState {
                 if let Ok(mut s) = self.started_at.lock() {
                     *s = None;
                 }
-                self.push_log("[DFive Admin] Đã dừng FXServer.".to_string());
+                if let Ok(mut map) = self.resource_states.lock() {
+                    map.clear();
+                }
+                self.push_log("[DFive Admin] ⏹ Đã dừng FXServer.".to_string());
                 return "Đã dừng FXServer.".to_string();
             }
         }
@@ -172,6 +316,7 @@ pub struct FxServerStatusInfo {
     pub running: bool,
     pub uptime_secs: u64,
     pub installed_resources: Vec<String>,
+    pub resources: Vec<ResourceEntry>,
     pub detected_framework: Option<String>,
 }
 
@@ -222,11 +367,10 @@ fn emit_fx_progress(app: &AppHandle, stage: &str, progress: f64, message: &str) 
 }
 
 fn emit_fx_log(app: Option<&AppHandle>, state: &FxServerState, line: &str) {
-    let clean = strip_ansi(line);
-    state.push_log(clean.clone());
     if let Some(a) = app {
-        let _ = a.emit("fxserver-log", clean);
+        state.set_app_handle(a.clone());
     }
+    state.push_log(line.to_string());
 }
 
 pub fn detect_framework(resources_dir: &Path) -> Option<String> {
@@ -259,7 +403,12 @@ fn scan_real_resources_recursive(dir: &Path, depth: u8, out: &mut Vec<String>) {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || name == "node_modules" || name == "txData" {
+            if name.starts_with('.')
+                || name == "node_modules"
+                || name == "txData"
+                || name == "[dfive]"
+                || name == "dfive_bridge"
+            {
                 continue;
             }
             if path.join("fxmanifest.lua").exists() || path.join("__resource.lua").exists() {
@@ -288,14 +437,54 @@ pub fn build_status_info(
     let data_root = PathBuf::from(data_dir);
     let cfg_path = data_root.join("server.cfg");
     let res_dir = data_root.join("resources");
+    let running = state.is_running();
+    let installed = list_top_resources(&res_dir);
+
+    let live_map = state
+        .resource_states
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+
+    let mut resources: Vec<ResourceEntry> = installed
+        .iter()
+        .map(|name| {
+            let st = if running {
+                live_map
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| "stopped".to_string())
+            } else {
+                "stopped".to_string()
+            };
+            ResourceEntry {
+                name: name.clone(),
+                state: st,
+            }
+        })
+        .collect();
+
+    // Include any runtime-discovered resources not caught by static folder scan
+    if running {
+        for (name, st) in &live_map {
+            if name != "dfive_bridge" && !resources.iter().any(|r| r.name == *name) {
+                resources.push(ResourceEntry {
+                    name: name.clone(),
+                    state: st.clone(),
+                });
+            }
+        }
+        resources.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
 
     FxServerStatusInfo {
         server_dir: data_dir.to_string(),
         runtime_installed: bin_exe.exists(),
         config_exists: cfg_path.exists(),
-        running: state.is_running(),
+        running,
         uptime_secs: state.uptime_secs(),
-        installed_resources: list_top_resources(&res_dir),
+        installed_resources: installed,
+        resources,
         detected_framework: detect_framework(&res_dir),
     }
 }
@@ -576,6 +765,113 @@ pub fn import_local_resources(source_dir: String, server_dir: String) -> Result<
     Ok(format!("Đã nhập source {} vào {}", folder_name, dest.display()))
 }
 
+const DFIVE_BRIDGE_MANIFEST: &str = r#"fx_version 'cerulean'
+games { 'gta5', 'rdr3' }
+
+author 'DFive Admin'
+description 'Internal DFive Admin HTTP Bridge (live resource & console control)'
+version '1.0.0'
+
+server_only 'yes'
+server_script 'server.lua'
+"#;
+
+const DFIVE_BRIDGE_SERVER_LUA: &str = r#"local function getToken()
+    return GetConvar('dfive_bridge_token', '')
+end
+
+local function isAuthorized(req)
+    local expected = getToken()
+    if expected == '' then return false end
+    local headers = req.headers or {}
+    local provided = headers['x-dfive-token'] or headers['X-DFive-Token'] or ''
+    return provided == expected
+end
+
+local function listResources()
+    local count = GetNumResources()
+    local items = {}
+    for i = 0, count - 1 do
+        local name = GetResourceByFindIndex(i)
+        if name and name ~= 'dfive_bridge' and name ~= '_cfx_internal' and name ~= 'monitor' then
+            items[#items + 1] = {
+                name = name,
+                state = GetResourceState(name) or 'unknown'
+            }
+        end
+    end
+    table.sort(items, function(a, b) return a.name < b.name end)
+    return items
+end
+
+SetHttpHandler(function(req, res)
+    if not isAuthorized(req) then
+        res.writeHead(403, { ['Content-Type'] = 'application/json' })
+        res.send(json.encode({ ok = false, message = 'Forbidden' }))
+        return
+    end
+
+    if req.path == '/resources' and req.method == 'GET' then
+        res.writeHead(200, { ['Content-Type'] = 'application/json' })
+        res.send(json.encode({ ok = true, resources = listResources() }))
+        return
+    end
+
+    if req.path == '/exec' and req.method == 'POST' then
+        req.setDataHandler(function(body)
+            local okParse, payload = pcall(json.decode, body or '{}')
+            local cmd = (okParse and type(payload) == 'table' and type(payload.command) == 'string') and payload.command or ''
+            cmd = cmd:match('^%s*(.-)%s*$') or ''
+            if cmd == '' then
+                res.writeHead(400, { ['Content-Type'] = 'application/json' })
+                res.send(json.encode({ ok = false, message = 'Empty command' }))
+                return
+            end
+            ExecuteCommand(cmd)
+            res.writeHead(200, { ['Content-Type'] = 'application/json' })
+            res.send(json.encode({ ok = true, command = cmd, resources = listResources() }))
+        end)
+        return
+    end
+
+    res.writeHead(404, { ['Content-Type'] = 'application/json' })
+    res.send(json.encode({ ok = false, message = 'Not found' }))
+end)
+"#;
+
+fn ensure_dfive_bridge_resource(base_dir: &Path) -> Result<(), String> {
+    let bridge_dir = base_dir.join("resources").join("[dfive]").join("dfive_bridge");
+    fs::create_dir_all(&bridge_dir)
+        .map_err(|e| format!("Không thể tạo thư mục dfive_bridge: {e}"))?;
+    fs::write(bridge_dir.join("fxmanifest.lua"), DFIVE_BRIDGE_MANIFEST)
+        .map_err(|e| format!("Không thể ghi dfive_bridge/fxmanifest.lua: {e}"))?;
+    fs::write(bridge_dir.join("server.lua"), DFIVE_BRIDGE_SERVER_LUA)
+        .map_err(|e| format!("Không thể ghi dfive_bridge/server.lua: {e}"))?;
+    Ok(())
+}
+
+fn detect_port_from_server_cfg(cfg_path: &Path) -> Option<u16> {
+    let raw = fs::read_to_string(cfg_path).ok()?;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') || trimmed.starts_with("//") {
+            continue;
+        }
+        if trimmed.to_lowercase().starts_with("endpoint_add_tcp") {
+            if let Some(colon_idx) = trimmed.rfind(':') {
+                let port_part: String = trimmed[colon_idx + 1..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(p) = port_part.parse::<u16>() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn spawn_fxserver_internal(
     app: Option<AppHandle>,
     state: &FxServerState,
@@ -605,18 +901,29 @@ pub fn spawn_fxserver_internal(
         }
     }
 
-    let rcon_secret = format!(
-        "dfive_rcon_{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(123456)
-    );
+    // Install internal dfive_bridge Lua helper so Start/Stop/Restart/Refresh works 100% natively
+    let _ = ensure_dfive_bridge_resource(&work_dir);
+
+    let effective_port = detect_port_from_server_cfg(&cfg).unwrap_or(port);
+
+    let now_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(123456);
+    let rcon_secret = format!("dfive_rcon_{now_nanos}");
+    let bridge_secret = format!("dfive_bridge_{now_nanos:x}");
+
     if let Ok(mut pass_guard) = state.rcon_password.lock() {
         *pass_guard = rcon_secret.clone();
     }
+    if let Ok(mut tok_guard) = state.bridge_token.lock() {
+        *tok_guard = bridge_secret.clone();
+    }
     if let Ok(mut port_guard) = state.server_port.lock() {
-        *port_guard = port;
+        *port_guard = effective_port;
+    }
+    if let Ok(mut map) = state.resource_states.lock() {
+        map.clear();
     }
 
     let onesync_val = match onesync.trim().to_lowercase().as_str() {
@@ -631,6 +938,15 @@ pub fn spawn_fxserver_internal(
         .arg("+set")
         .arg("onesync")
         .arg(&onesync_val)
+        .arg("+add_ace")
+        .arg("resource.dfive_bridge")
+        .arg("command")
+        .arg("allow")
+        .arg("+set")
+        .arg("dfive_bridge_token")
+        .arg(&bridge_secret)
+        .arg("+ensure")
+        .arg("dfive_bridge")
         .arg("+set")
         .arg("rcon_password")
         .arg(&rcon_secret)
@@ -670,16 +986,57 @@ pub fn spawn_fxserver_internal(
         app.as_ref(),
         state,
         &format!(
-            "[DFive Admin] Khởi chạy FXServer độc lập tại {} (+set onesync {})",
+            "[DFive Admin] ▶ Khởi chạy FXServer độc lập tại {} (port {}, onesync {})",
             work_dir.display(),
+            effective_port,
             onesync_val
         ),
     );
     Ok(format!(
-        "Đã khởi động FXServer từ {} (onesync: {}).",
+        "Đã khởi động FXServer từ {} (port {}, onesync: {}).",
         work_dir.display(),
+        effective_port,
         onesync_val
     ))
+}
+
+pub async fn execute_resource_action_internal(
+    state: &FxServerState,
+    action: &str,
+    resource: &str,
+) -> Result<String, String> {
+    let act = action.trim().to_lowercase();
+    let res = resource.trim();
+
+    if act == "refresh" {
+        let reply = state.send_command_async("refresh").await?;
+        state.push_log("[DFive Admin] ♻ Đã làm mới danh sách script (refresh).".to_string());
+        return Ok(reply);
+    }
+
+    if res.is_empty() {
+        return Err("Thiếu tên resource.".to_string());
+    }
+
+    let (cmd, label) = match act.as_str() {
+        "start" | "ensure" => (
+            format!("ensure {res}"),
+            format!("[DFive Admin] ▶ Đã Start script: {res}"),
+        ),
+        "stop" => (
+            format!("stop {res}"),
+            format!("[DFive Admin] ⏹ Đã Stop script: {res}"),
+        ),
+        "restart" => (
+            format!("restart {res}"),
+            format!("[DFive Admin] 🔄 Đã Restart script: {res}"),
+        ),
+        _ => return Err(format!("Hành động không hợp lệ: {act}")),
+    };
+
+    let reply = state.send_command_async(&cmd).await?;
+    state.push_log(label);
+    Ok(reply)
 }
 
 #[tauri::command]
@@ -707,20 +1064,26 @@ pub fn start_fxserver(
 
 #[tauri::command]
 pub fn stop_fxserver(
-    app: AppHandle,
     state: tauri::State<'_, FxServerState>,
 ) -> Result<String, String> {
-    let msg = state.stop_process();
-    let _ = app.emit("fxserver-log", "[DFive Admin] Đã dừng FXServer.".to_string());
-    Ok(msg)
+    Ok(state.stop_process())
 }
 
 #[tauri::command]
-pub fn send_fxserver_command(
+pub async fn send_fxserver_command(
     state: tauri::State<'_, FxServerState>,
     command: String,
 ) -> Result<String, String> {
-    state.send_command(&command)
+    state.send_command_async(&command).await
+}
+
+#[tauri::command]
+pub async fn resource_action(
+    state: tauri::State<'_, FxServerState>,
+    action: String,
+    resource: String,
+) -> Result<String, String> {
+    execute_resource_action_internal(&state, &action, &resource).await
 }
 
 #[tauri::command]
