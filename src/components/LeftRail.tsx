@@ -5,10 +5,18 @@ import { getTranslations } from "@/i18n/translations";
 interface LeftRailProps {
   activeTab: NavTab;
   language: Language;
+  iconLogoUrl?: string;
+  brandName?: string;
   onSelectTab: (tab: NavTab) => void;
 }
 
-export function LeftRail({ activeTab, language, onSelectTab }: LeftRailProps) {
+export function LeftRail({
+  activeTab,
+  language,
+  iconLogoUrl,
+  brandName,
+  onSelectTab,
+}: LeftRailProps) {
   const t = getTranslations(language);
 
   const items: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
@@ -19,10 +27,10 @@ export function LeftRail({ activeTab, language, onSelectTab }: LeftRailProps) {
 
   return (
     <aside className="left-rail glass-pill" aria-label="Primary Navigation">
-      <div className="rail-brand" title="DFive Launcher">
+      <div className="rail-brand" title={brandName || "DFive Launcher"}>
         <img
-          src="/brand/dfive-icon.png"
-          alt="DFive Logo"
+          src={iconLogoUrl || "/brand/dfive-icon.png"}
+          alt={brandName || "DFive Logo"}
           className="rail-brand-img"
         />
       </div>

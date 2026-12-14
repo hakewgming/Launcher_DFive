@@ -1,5 +1,6 @@
 mod admin_config;
 mod fxserver;
+mod launcher_cms;
 mod recipe_deployer;
 mod self_updater;
 mod web_server;

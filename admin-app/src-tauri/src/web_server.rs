@@ -3,9 +3,14 @@ use crate::fxserver::{
     build_status_info, collect_system_metrics, execute_resource_action_internal,
     fetch_live_players_internal, spawn_fxserver_internal, FxServerState,
 };
+use crate::launcher_cms::{
+    read_launcher_cms_sync, read_media_file, reset_launcher_cms_sync, save_launcher_cms_sync,
+    save_media_base64, LauncherCmsConfig,
+};
 use axum::{
-    extract::State,
-    response::Html,
+    extract::{DefaultBodyLimit, Path as AxumPath, State},
+    http::{header, StatusCode},
+    response::{Html, IntoResponse},
     routing::{get, post},
     Json, Router,
 };
@@ -196,6 +201,74 @@ async fn api_save_cfg(Json(body): Json<CfgBody>) -> Json<ApiMsg> {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaUploadBody {
+    filename: String,
+    data_base64: String,
+}
+
+async fn api_public_launcher_content() -> Json<LauncherCmsConfig> {
+    Json(read_launcher_cms_sync())
+}
+
+async fn api_public_media(AxumPath(filename): AxumPath<String>) -> impl IntoResponse {
+    match read_media_file(&filename) {
+        Some((bytes, mime)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+            ],
+            bytes,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    }
+}
+
+async fn api_save_launcher_cms(Json(body): Json<LauncherCmsConfig>) -> Json<serde_json::Value> {
+    match save_launcher_cms_sync(body) {
+        Ok(saved) => Json(serde_json::json!({
+            "ok": true,
+            "message": "Đã lưu & áp dụng cấu hình Launcher CMS thành công!",
+            "cms": saved,
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_reset_launcher_cms() -> Json<serde_json::Value> {
+    match reset_launcher_cms_sync() {
+        Ok(saved) => Json(serde_json::json!({
+            "ok": true,
+            "message": "Đã khôi phục mặc định Launcher CMS!",
+            "cms": saved,
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_upload_launcher_media(Json(body): Json<MediaUploadBody>) -> Json<serde_json::Value> {
+    match save_media_base64(&body.filename, &body.data_base64) {
+        Ok(url) => Json(serde_json::json!({
+            "ok": true,
+            "url": url,
+            "message": "Đã tải ảnh lên DFive Admin thành công!",
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
 /// Spawns the built-in DFive Admin (txAdmin-style) Web Dashboard on http://0.0.0.0:40120
 pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
     let state = WebAppState { fx: fx_state };
@@ -212,6 +285,15 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route("/api/server/restart", post(api_server_restart))
             .route("/api/resources/action", post(api_resource_action))
             .route("/api/cfg", get(api_get_cfg).post(api_save_cfg))
+            .route("/api/public/launcher-content", get(api_public_launcher_content))
+            .route("/api/public/media/:filename", get(api_public_media))
+            .route(
+                "/api/admin/launcher-cms",
+                get(api_public_launcher_content).post(api_save_launcher_cms),
+            )
+            .route("/api/admin/launcher-cms/upload", post(api_upload_launcher_media))
+            .route("/api/admin/launcher-cms/reset", post(api_reset_launcher_cms))
+            .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
             .layer(CorsLayer::permissive())
             .with_state(state);
 
@@ -533,11 +615,32 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
   .ping-mid{color:#fbbf24;font-weight:700}
   .ping-bad{color:#f87171;font-weight:700}
 
+  /* Launcher CMS */
+  .cms-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .cms-field{display:flex;flex-direction:column;gap:6px}
+  .cms-label{font-size:12px;font-weight:600;color:var(--muted)}
+  .cms-row{display:flex;gap:8px;align-items:center}
+  .cms-preview{
+    width:100%;height:110px;border-radius:11px;object-fit:cover;
+    background:#050811;border:1px solid var(--border);margin-top:4px;
+  }
+  .cms-preview.logo{object-fit:contain;padding:8px;height:74px}
+  .cms-card{
+    background:rgba(255,255,255,.025);border:1px solid var(--border);
+    border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;
+  }
+  .cms-textarea{height:76px!important;font-family:inherit!important;font-size:12.5px!important}
+  select{
+    background:#080c17;border:1px solid var(--border);color:#fff;
+    border-radius:11px;padding:10px 12px;font-size:13px;width:100%;outline:none;
+  }
+  .cms-section-title{font-size:14px;font-weight:700;color:#ffd29d;margin:4px 0}
+
   .hidden{display:none!important}
 
   @media (max-width:1050px){
     .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .dash-grid{grid-template-columns:1fr}
+    .dash-grid,.cms-grid{grid-template-columns:1fr}
   }
   @media (max-width:760px){
     body{flex-direction:column}
@@ -590,6 +693,15 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       <span>CFG Editor</span>
     </span>
+  </button>
+
+  <div class="nav-group-label">Launcher Chính</div>
+  <button class="nav-btn" data-tab="cms" onclick="showTab('cms',this)">
+    <span class="nav-btn-left">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      <span>Cài đặt Launcher</span>
+    </span>
+    <span class="nav-pill" style="background:rgba(255,122,24,.22);color:#ffd29d">CMS</span>
   </button>
 
   <div class="side-footer">
@@ -814,12 +926,110 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
       <textarea id="cfgText" spellcheck="false" oninput="updateCfgMeta()"></textarea>
     </div>
   </section>
+
+  <!-- LAUNCHER CMS TAB -->
+  <section id="tab-cms" class="hidden">
+    <div class="card" style="display:flex;flex-direction:column;gap:18px">
+      <div class="card-head" style="margin-bottom:0">
+        <div>
+          <div class="card-title">Quản lý Toàn Bộ Giao Diện DFive Launcher Chính (CMS)</div>
+          <div class="card-sub">Thay đổi Logo, Ảnh nền, Text, Server kết nối, Tin tức cập nhật & Thông báo — DFive Launcher của người chơi tự đồng bộ trực tiếp từ đây.</div>
+        </div>
+        <div class="actions">
+          <button class="btn sm danger" onclick="resetCms()">Khôi phục mặc định</button>
+          <button class="btn primary" onclick="saveCms()">Lưu & Áp dụng ngay</button>
+        </div>
+      </div>
+
+      <!-- 1. Logos & Branding -->
+      <div class="cms-card">
+        <div class="cms-section-title">1. Logo & Hình ảnh thương hiệu (dán link hoặc tải ảnh từ máy)</div>
+        <div class="cms-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="cms-field">
+            <label class="cms-label">Logo tròn (Sidebar & Splash)</label>
+            <div class="cms-row">
+              <input id="cmsIconLogo" placeholder="/brand/dfive-icon.png hoặc https://..." oninput="syncCmsPreviews()" />
+              <button class="btn sm" onclick="pickCmsUpload('cmsIconLogo')">Tải ảnh</button>
+            </div>
+            <img id="prevIconLogo" class="cms-preview logo" alt="Icon preview" />
+          </div>
+          <div class="cms-field">
+            <label class="cms-label">Logo chữ chính (Wordmark Hero)</label>
+            <div class="cms-row">
+              <input id="cmsWordmarkLogo" placeholder="/brand/dfive-wordmark.png hoặc https://..." oninput="syncCmsPreviews()" />
+              <button class="btn sm" onclick="pickCmsUpload('cmsWordmarkLogo')">Tải ảnh</button>
+            </div>
+            <img id="prevWordmarkLogo" class="cms-preview logo" alt="Wordmark preview" />
+          </div>
+          <div class="cms-field">
+            <label class="cms-label">Ảnh nền màn hình Loading (Splash)</label>
+            <div class="cms-row">
+              <input id="cmsSplashBg" placeholder="/artworks/hero-main.jpg hoặc https://..." oninput="syncCmsPreviews()" />
+              <button class="btn sm" onclick="pickCmsUpload('cmsSplashBg')">Tải ảnh</button>
+            </div>
+            <img id="prevSplashBg" class="cms-preview" alt="Splash preview" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Server, Text & Maintenance -->
+      <div class="cms-card">
+        <div class="cms-section-title">2. Thông tin Server, Nút Chơi Ngay & Bảo trì</div>
+        <div class="cms-grid">
+          <div class="cms-field"><label class="cms-label">Tên thương hiệu ngắn</label><input id="cmsBrandName" /></div>
+          <div class="cms-field"><label class="cms-label">Tên Server hiển thị</label><input id="cmsServerName" /></div>
+          <div class="cms-field"><label class="cms-label">IP / Domain kết nối game (Host)</label><input id="cmsServerHost" placeholder="127.0.0.1 hoặc play.dfive.vn" /></div>
+          <div class="cms-grid" style="gap:10px">
+            <div class="cms-field"><label class="cms-label">Port FXServer</label><input id="cmsServerPort" type="number" /></div>
+            <div class="cms-field"><label class="cms-label">Số slot tối đa</label><input id="cmsMaxPlayers" type="number" /></div>
+          </div>
+          <div class="cms-field"><label class="cms-label">Chữ nút Chơi Ngay (Tiếng Việt)</label><input id="cmsPlayVi" /></div>
+          <div class="cms-field"><label class="cms-label">Chữ nút Chơi Ngay (English)</label><input id="cmsPlayEn" /></div>
+          <div class="cms-field"><label class="cms-label">Link Discord</label><input id="cmsDiscord" /></div>
+          <div class="cms-field"><label class="cms-label">Link Website</label><input id="cmsWebsite" /></div>
+        </div>
+        <div class="cms-grid" style="margin-top:4px;align-items:center">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#fde68a;cursor:pointer">
+            <input id="cmsMaint" type="checkbox" style="width:auto" />
+            <span>Bật chế độ Bảo trì (Khóa nút Chơi Ngay trên Launcher chính)</span>
+          </label>
+          <div class="cms-field"><label class="cms-label">Thông báo bảo trì</label><input id="cmsMaintMsg" /></div>
+        </div>
+      </div>
+
+      <!-- 3. Hero Feed & News / Updates -->
+      <div class="cms-card">
+        <div class="card-head" style="margin-bottom:4px">
+          <div>
+            <div class="cms-section-title" style="margin:0">3. Tin tức, Bản cập nhật & Ảnh nền Hero</div>
+            <div class="card-sub">Thẻ đầu tiên (category: server) hiển thị làm màn hình chính mặc định trên DFive Launcher.</div>
+          </div>
+          <button class="btn sm success" onclick="addCmsFeedItem()">+ Thêm bài viết / sự kiện</button>
+        </div>
+        <div id="cmsFeedList" style="display:flex;flex-direction:column;gap:14px"></div>
+      </div>
+
+      <!-- 4. Notifications -->
+      <div class="cms-card">
+        <div class="card-head" style="margin-bottom:4px">
+          <div>
+            <div class="cms-section-title" style="margin:0">4. Thông báo chuông (Góc phải trên Launcher)</div>
+          </div>
+          <button class="btn sm success" onclick="addCmsNotif()">+ Thêm thông báo</button>
+        </div>
+        <div id="cmsNotifList" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+
+      <input id="cmsHiddenFile" type="file" accept="image/*" class="hidden" />
+    </div>
+  </section>
 </main>
 
 <script>
 let _lastResources = [];
 let _serverRunning = false;
 let _resFilter = 'all';
+let _cmsData = null;
 const _cpuHist = Array(20).fill(0);
 const _ramHist = Array(20).fill(0);
 
@@ -835,6 +1045,245 @@ function showTab(id,el){
   if(id==='cfg') loadCfg();
   if(id==='resources') refresh();
   if(id==='console') refreshLogs();
+  if(id==='cms') loadCms();
+}
+function syncCmsPreviews(){
+  const setPrev = (inpId, imgId) => {
+    const val = (document.getElementById(inpId)?.value || '').trim();
+    const img = document.getElementById(imgId);
+    if (img) img.src = val;
+  };
+  setPrev('cmsIconLogo', 'prevIconLogo');
+  setPrev('cmsWordmarkLogo', 'prevWordmarkLogo');
+  setPrev('cmsSplashBg', 'prevSplashBg');
+}
+function pickCmsUpload(targetInputId, feedIndex){
+  const inp = document.getElementById('cmsHiddenFile');
+  inp.value = '';
+  inp.onchange = async () => {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        toast('Đang tải ảnh lên DFive Admin...');
+        const r = await fetch('/api/admin/launcher-cms/upload', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ filename: file.name, dataBase64: String(reader.result || '') })
+        }).then(x => x.json());
+        if (!r.ok) { toast(r.message || 'Lỗi tải ảnh', true); return; }
+        if (typeof feedIndex === 'number' && _cmsData && _cmsData.feedItems[feedIndex]) {
+          _cmsData.feedItems[feedIndex].artwork = r.url;
+          renderCmsFeedEditor();
+        } else if (targetInputId) {
+          document.getElementById(targetInputId).value = r.url;
+          syncCmsPreviews();
+        }
+        toast('Đã tải ảnh lên thành công! Nhớ bấm "Lưu & Áp dụng ngay".');
+      } catch (e) {
+        toast('Lỗi upload ảnh: ' + e, true);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  inp.click();
+}
+function renderCmsFeedEditor(){
+  const wrap = document.getElementById('cmsFeedList');
+  if (!wrap || !_cmsData) return;
+  wrap.innerHTML = (_cmsData.feedItems || []).map((item, idx) => `
+    <div class="cms-card" style="background:rgba(5,8,16,.55)">
+      <div class="card-head" style="margin-bottom:0">
+        <strong style="font-size:13.5px;color:#fff">#${idx + 1} • ${esc(item.titleVi || 'Bài viết mới')}</strong>
+        <div class="actions">
+          ${idx > 0 ? `<button class="btn sm" onclick="moveCmsFeed(${idx},-1)">↑</button>` : ''}
+          ${idx < _cmsData.feedItems.length - 1 ? `<button class="btn sm" onclick="moveCmsFeed(${idx},1)">↓</button>` : ''}
+          <button class="btn sm danger" onclick="removeCmsFeed(${idx})">Xóa</button>
+        </div>
+      </div>
+      <div class="cms-grid">
+        <div class="cms-field">
+          <label class="cms-label">Loại thẻ</label>
+          <select onchange="_cmsData.feedItems[${idx}].category=this.value">
+            <option value="server" ${item.category==='server'?'selected':''}>SERVER CHÍNH (Hiện Logo Wordmark)</option>
+            <option value="update" ${item.category==='update'?'selected':''}>BẢN CẬP NHẬT MỚI</option>
+            <option value="event" ${item.category==='event'?'selected':''}>SỰ KIỆN / TIN TỨC</option>
+          </select>
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Ngày / Nhãn thời gian</label>
+          <input value="${esc(item.date || '')}" oninput="_cmsData.feedItems[${idx}].date=this.value" placeholder="LIVE hoặc 14/12/2026" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Nhãn Badge (VI)</label>
+          <input value="${esc(item.badgeVi || '')}" oninput="_cmsData.feedItems[${idx}].badgeVi=this.value" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Nhãn Badge (EN)</label>
+          <input value="${esc(item.badgeEn || '')}" oninput="_cmsData.feedItems[${idx}].badgeEn=this.value" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Tiêu đề (VI)</label>
+          <input value="${esc(item.titleVi || '')}" oninput="_cmsData.feedItems[${idx}].titleVi=this.value" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Tiêu đề (EN)</label>
+          <input value="${esc(item.titleEn || '')}" oninput="_cmsData.feedItems[${idx}].titleEn=this.value" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Phụ đề ngắn (VI)</label>
+          <input value="${esc(item.subtitleVi || '')}" oninput="_cmsData.feedItems[${idx}].subtitleVi=this.value" />
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Phụ đề ngắn (EN)</label>
+          <input value="${esc(item.subtitleEn || '')}" oninput="_cmsData.feedItems[${idx}].subtitleEn=this.value" />
+        </div>
+      </div>
+      <div class="cms-field">
+        <label class="cms-label">Ảnh nền Hero / Thumbnail (URL hoặc tải từ máy)</label>
+        <div class="cms-row">
+          <input value="${esc(item.artwork || '')}" oninput="_cmsData.feedItems[${idx}].artwork=this.value;document.getElementById('feedPrev_${idx}').src=this.value" />
+          <button class="btn sm" onclick="pickCmsUpload(null, ${idx})">Tải ảnh</button>
+        </div>
+        <img id="feedPrev_${idx}" src="${esc(item.artwork || '')}" class="cms-preview" alt="Preview" />
+      </div>
+      <div class="cms-grid">
+        <div class="cms-field">
+          <label class="cms-label">Mô tả chi tiết (VI)</label>
+          <textarea class="cms-textarea" oninput="_cmsData.feedItems[${idx}].descriptionVi=this.value">${esc(item.descriptionVi || '')}</textarea>
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Mô tả chi tiết (EN)</label>
+          <textarea class="cms-textarea" oninput="_cmsData.feedItems[${idx}].descriptionEn=this.value">${esc(item.descriptionEn || '')}</textarea>
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Điểm nổi bật (VI — mỗi dòng 1 ý)</label>
+          <textarea class="cms-textarea" oninput="_cmsData.feedItems[${idx}].highlightsVi=this.value.split('\\n').filter(Boolean)">${esc((item.highlightsVi || []).join('\n'))}</textarea>
+        </div>
+        <div class="cms-field">
+          <label class="cms-label">Highlights (EN — 1 per line)</label>
+          <textarea class="cms-textarea" oninput="_cmsData.feedItems[${idx}].highlightsEn=this.value.split('\\n').filter(Boolean)">${esc((item.highlightsEn || []).join('\n'))}</textarea>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+function renderCmsNotifEditor(){
+  const wrap = document.getElementById('cmsNotifList');
+  if (!wrap || !_cmsData) return;
+  wrap.innerHTML = (_cmsData.notifications || []).map((n, idx) => `
+    <div class="cms-row" style="flex-wrap:wrap">
+      <input style="flex:2;min-width:200px" value="${esc(n.titleVi || '')}" placeholder="Nội dung thông báo (VI)" oninput="_cmsData.notifications[${idx}].titleVi=this.value" />
+      <input style="flex:2;min-width:180px" value="${esc(n.titleEn || '')}" placeholder="Notification (EN)" oninput="_cmsData.notifications[${idx}].titleEn=this.value" />
+      <input style="width:90px" value="${esc(n.time || 'Mới')}" placeholder="10m" oninput="_cmsData.notifications[${idx}].time=this.value" />
+      <button class="btn sm danger" onclick="removeCmsNotif(${idx})">Xóa</button>
+    </div>
+  `).join('');
+}
+function addCmsFeedItem(){
+  if(!_cmsData) return;
+  _cmsData.feedItems.push({
+    id: 'post-' + Date.now(),
+    category: 'update',
+    badgeVi: 'TIN TỨC MỚI',
+    badgeEn: 'NEWS',
+    titleVi: 'Tiêu đề bản cập nhật mới',
+    titleEn: 'New Update Title',
+    subtitleVi: 'Mô tả ngắn gọn',
+    subtitleEn: 'Short subtitle',
+    descriptionVi: 'Nội dung chi tiết bản cập nhật hoặc sự kiện server.',
+    descriptionEn: 'Detailed update or event notes.',
+    date: new Date().toLocaleDateString('vi-VN'),
+    version: null,
+    artwork: '/artworks/hero-update.jpg',
+    highlightsVi: ['Thay đổi 1', 'Thay đổi 2'],
+    highlightsEn: ['Change 1', 'Change 2'],
+  });
+  renderCmsFeedEditor();
+}
+function removeCmsFeed(idx){
+  if(!_cmsData) return;
+  _cmsData.feedItems.splice(idx, 1);
+  renderCmsFeedEditor();
+}
+function moveCmsFeed(idx, dir){
+  if(!_cmsData) return;
+  const target = idx + dir;
+  if(target < 0 || target >= _cmsData.feedItems.length) return;
+  const tmp = _cmsData.feedItems[idx];
+  _cmsData.feedItems[idx] = _cmsData.feedItems[target];
+  _cmsData.feedItems[target] = tmp;
+  renderCmsFeedEditor();
+}
+function addCmsNotif(){
+  if(!_cmsData) return;
+  _cmsData.notifications.unshift({
+    id: 'n-' + Date.now(),
+    titleVi: 'Thông báo mới từ DFive Admin',
+    titleEn: 'New announcement from DFive Admin',
+    time: 'Vừa xong',
+    unread: true,
+  });
+  renderCmsNotifEditor();
+}
+function removeCmsNotif(idx){
+  if(!_cmsData) return;
+  _cmsData.notifications.splice(idx, 1);
+  renderCmsNotifEditor();
+}
+async function loadCms(){
+  try{
+    _cmsData = await fetch('/api/admin/launcher-cms').then(x=>x.json());
+    document.getElementById('cmsIconLogo').value = _cmsData.iconLogoUrl || '';
+    document.getElementById('cmsWordmarkLogo').value = _cmsData.wordmarkLogoUrl || '';
+    document.getElementById('cmsSplashBg').value = _cmsData.splashBackgroundUrl || '';
+    document.getElementById('cmsBrandName').value = _cmsData.brandName || '';
+    document.getElementById('cmsServerName').value = _cmsData.serverName || '';
+    document.getElementById('cmsServerHost').value = _cmsData.serverHost || '';
+    document.getElementById('cmsServerPort').value = _cmsData.serverPort || 30120;
+    document.getElementById('cmsMaxPlayers').value = _cmsData.maxPlayers || 200;
+    document.getElementById('cmsPlayVi').value = _cmsData.playButtonTextVi || 'CHƠI NGAY';
+    document.getElementById('cmsPlayEn').value = _cmsData.playButtonTextEn || 'PLAY NOW';
+    document.getElementById('cmsDiscord').value = _cmsData.discordUrl || '';
+    document.getElementById('cmsWebsite').value = _cmsData.websiteUrl || '';
+    document.getElementById('cmsMaint').checked = !!_cmsData.maintenanceMode;
+    document.getElementById('cmsMaintMsg').value = _cmsData.maintenanceMessageVi || '';
+    syncCmsPreviews();
+    renderCmsFeedEditor();
+    renderCmsNotifEditor();
+  }catch(e){
+    toast('Không thể tải Launcher CMS: ' + e, true);
+  }
+}
+async function saveCms(){
+  if(!_cmsData) return;
+  _cmsData.iconLogoUrl = document.getElementById('cmsIconLogo').value.trim();
+  _cmsData.wordmarkLogoUrl = document.getElementById('cmsWordmarkLogo').value.trim();
+  _cmsData.splashBackgroundUrl = document.getElementById('cmsSplashBg').value.trim();
+  _cmsData.brandName = document.getElementById('cmsBrandName').value.trim() || 'DFive';
+  _cmsData.serverName = document.getElementById('cmsServerName').value.trim() || 'Dual Fate Roleplay • DFive';
+  _cmsData.serverHost = document.getElementById('cmsServerHost').value.trim() || '127.0.0.1';
+  _cmsData.serverPort = Number(document.getElementById('cmsServerPort').value) || 30120;
+  _cmsData.maxPlayers = Number(document.getElementById('cmsMaxPlayers').value) || 200;
+  _cmsData.playButtonTextVi = document.getElementById('cmsPlayVi').value.trim() || 'CHƠI NGAY';
+  _cmsData.playButtonTextEn = document.getElementById('cmsPlayEn').value.trim() || 'PLAY NOW';
+  _cmsData.discordUrl = document.getElementById('cmsDiscord').value.trim();
+  _cmsData.websiteUrl = document.getElementById('cmsWebsite').value.trim();
+  _cmsData.maintenanceMode = document.getElementById('cmsMaint').checked;
+  _cmsData.maintenanceMessageVi = document.getElementById('cmsMaintMsg').value.trim();
+  const r = await fetch('/api/admin/launcher-cms', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(_cmsData),
+  }).then(x=>x.json());
+  toast(r.message, !r.ok);
+}
+async function resetCms(){
+  if(!confirm('Khôi phục toàn bộ Logo, Ảnh nền và Tin tức về mặc định?')) return;
+  const r = await fetch('/api/admin/launcher-cms/reset', {method:'POST'}).then(x=>x.json());
+  toast(r.message, !r.ok);
+  await loadCms();
 }
 function setResFilter(mode, el){
   _resFilter = mode;

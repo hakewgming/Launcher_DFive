@@ -9,18 +9,24 @@ interface StartupSplashProps {
   statusText: string;
   progress: number;
   subText?: string;
+  iconLogoUrl?: string;
+  wordmarkLogoUrl?: string;
+  splashBackgroundUrl?: string;
 }
 
 export function StartupSplash({
   statusText,
   progress,
   subText,
+  iconLogoUrl,
+  wordmarkLogoUrl,
+  splashBackgroundUrl,
 }: StartupSplashProps) {
   return (
     <main className="launcher-shell startup-splash">
       <div className="hero-backdrop" aria-hidden="true">
         <img
-          src="/artworks/hero-main.jpg"
+          src={splashBackgroundUrl || "/artworks/hero-main.jpg"}
           alt=""
           className="hero-backdrop-img active"
         />
@@ -56,14 +62,14 @@ export function StartupSplash({
       <div className="splash-center-card glass-pill">
         <div className="splash-logo-ring">
           <img
-            src="/brand/dfive-icon.png"
+            src={iconLogoUrl || "/brand/dfive-icon.png"}
             alt="DFive"
             className="splash-emblem"
           />
         </div>
 
         <img
-          src="/brand/dfive-wordmark.png"
+          src={wordmarkLogoUrl || "/brand/dfive-wordmark.png"}
           alt="Dual Fate Roleplay"
           className="splash-wordmark"
         />
