@@ -44,6 +44,8 @@ pub fn run() {
             fxserver::stop_fxserver,
             fxserver::send_fxserver_command,
             fxserver::resource_action,
+            fxserver::clear_fxserver_logs,
+            fxserver::set_hitch_filter,
             fxserver::read_server_cfg,
             fxserver::write_server_cfg,
             fxserver::list_server_files,

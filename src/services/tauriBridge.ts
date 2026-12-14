@@ -413,6 +413,18 @@ export async function executeResourceAction(
   return invoke<string>("resource_action", { action, resource });
 }
 
+export async function clearFxServerLogs(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("clear_fxserver_logs");
+}
+
+export async function setHitchFilter(hideHitch: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return hideHitch;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("set_hitch_filter", { hideHitch });
+}
+
 export async function listenFxServerLogs(
   onLog: (line: string) => void
 ): Promise<() => void> {
