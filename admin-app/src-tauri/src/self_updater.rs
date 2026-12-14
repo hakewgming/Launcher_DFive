@@ -48,10 +48,20 @@ struct GhAsset {
 struct BuildMeta {
     sha: String,
     version: Option<String>,
+    #[serde(rename = "setupAsset")]
+    setup_asset: Option<String>,
 }
 
 fn short_sha(s: &str) -> String {
     s.trim().chars().take(7).collect()
+}
+
+fn default_setup_asset_for_tag(release_tag: &str) -> &'static str {
+    if release_tag.to_lowercase().contains("admin") {
+        "DFive.FXServer.Manager_1.0.0_x64-setup.exe"
+    } else {
+        "DFive.Launcher_1.0.0_x64-setup.exe"
+    }
 }
 
 fn resolve_token(passed: Option<String>) -> Option<String> {
@@ -88,19 +98,57 @@ pub async fn check_app_self_update(
     let ts = now_unix();
 
     let client = reqwest::Client::builder()
-        .user_agent("DFive-SelfUpdater/1.1")
+        .user_agent("DFive-SelfUpdater/1.2")
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let api_url = format!(
-        "https://api.github.com/repos/{repo}/releases/tags/{release_tag}?t={ts}"
+    // 1. Primary (Zero API rate-limit!): fetch build-meta.json directly from GitHub Releases CDN
+    let direct_meta_url = format!(
+        "https://github.com/{repo}/releases/download/{release_tag}/build-meta.json?t={ts}"
     );
+    if let Ok(resp) = client
+        .get(&direct_meta_url)
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(raw_text) = resp.text().await {
+                let clean_json = raw_text.trim_start_matches('\u{feff}').trim();
+                if let Ok(meta) = serde_json::from_str::<BuildMeta>(clean_json) {
+                    let latest_sha = short_sha(&meta.sha);
+                    let version = meta.version.unwrap_or_else(|| release_tag.clone());
+                    let asset_name = meta
+                        .setup_asset
+                        .unwrap_or_else(|| default_setup_asset_for_tag(&release_tag).to_string());
+                    let download_url = format!(
+                        "https://github.com/{repo}/releases/download/{release_tag}/{asset_name}"
+                    );
+                    let update_available = current != "dev"
+                        && !latest_sha.is_empty()
+                        && !current.eq_ignore_ascii_case(&latest_sha);
+
+                    return Ok(SelfUpdateCheckResult {
+                        update_available,
+                        current_sha: current,
+                        latest_sha,
+                        building_sha: None,
+                        version,
+                        download_url,
+                        api_asset_url: String::new(),
+                        notes: String::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Fallback: GitHub Releases REST API (used for private repos with token)
+    let api_url = format!("https://api.github.com/repos/{repo}/releases/tags/{release_tag}");
     let mut req = client
         .get(&api_url)
-        .header("Accept", "application/vnd.github+json")
-        .header("Cache-Control", "no-cache")
-        .header("Pragma", "no-cache");
+        .header("Accept", "application/vnd.github+json");
     if let Some(ref tok) = token {
         req = req.header("Authorization", format!("Bearer {tok}"));
     }
@@ -111,19 +159,7 @@ pub async fn check_app_self_update(
         .map_err(|e| format!("Không thể kiểm tra cập nhật GitHub: {e}"))?;
 
     if !resp.status().is_success() {
-        let code = resp.status().as_u16();
-        if code == 404 || code == 401 {
-            if token.is_none() {
-                return Err(
-                    "PRIVATE_REPO_NEEDS_TOKEN: Repo GitHub đang ở chế độ Private. Hãy nhập GitHub Token vào tab Bảo mật (hoặc chuyển repo sang Public) để tự động nhận cập nhật ngay trên app."
-                        .to_string(),
-                );
-            }
-            return Err(format!(
-                "PRIVATE_REPO_NEEDS_TOKEN: GitHub Token không đủ quyền đọc Release (HTTP {code}). Hãy kiểm tra lại Token trong tab Bảo mật."
-            ));
-        }
-        return Err(format!("GitHub API trả về HTTP {code}"));
+        return Err(format!("GitHub API trả về HTTP {}", resp.status()));
     }
 
     let release: GhRelease = resp
@@ -137,7 +173,6 @@ pub async fn check_app_self_update(
         .find(|a| a.name.to_lowercase().ends_with("-setup.exe"))
         .ok_or_else(|| "Không tìm thấy bộ cài *-setup.exe trong Release.".to_string())?;
 
-    // Check build-meta.json if present for exact Git SHA comparison
     let mut latest_sha = short_sha(&setup_asset.updated_at);
     let mut version = release.tag_name.clone();
 
@@ -148,11 +183,9 @@ pub async fn check_app_self_update(
                 .header("Accept", "application/octet-stream")
                 .header("Authorization", format!("Bearer {tok}"))
         } else {
-            client.get(format!("{}?t={ts}", meta_asset.browser_download_url))
+            client.get(&meta_asset.browser_download_url)
         };
-        meta_req = meta_req
-            .header("User-Agent", "DFive-SelfUpdater/1.1")
-            .header("Cache-Control", "no-cache");
+        meta_req = meta_req.header("User-Agent", "DFive-SelfUpdater/1.2");
 
         if let Ok(meta_resp) = meta_req.send().await {
             if meta_resp.status().is_success() {
@@ -172,39 +205,11 @@ pub async fn check_app_self_update(
     let update_available =
         current != "dev" && !latest_sha.is_empty() && !current.eq_ignore_ascii_case(&latest_sha);
 
-    // If no newer release is published yet, check if `main` has a newer commit currently building on Actions
-    let mut building_sha: Option<String> = None;
-    if !update_available && current != "dev" {
-        let commit_url = format!("https://api.github.com/repos/{repo}/commits/main?t={ts}");
-        let mut creq = client
-            .get(&commit_url)
-            .header("Accept", "application/vnd.github+json")
-            .header("Cache-Control", "no-cache");
-        if let Some(ref tok) = token {
-            creq = creq.header("Authorization", format!("Bearer {tok}"));
-        }
-        if let Ok(cresp) = creq.send().await {
-            if cresp.status().is_success() {
-                if let Ok(val) = cresp.json::<serde_json::Value>().await {
-                    if let Some(head_sha) = val.get("sha").and_then(|v| v.as_str()) {
-                        let short_head = short_sha(head_sha);
-                        if !short_head.is_empty()
-                            && !short_head.eq_ignore_ascii_case(&current)
-                            && !short_head.eq_ignore_ascii_case(&latest_sha)
-                        {
-                            building_sha = Some(short_head);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     Ok(SelfUpdateCheckResult {
         update_available,
         current_sha: current,
         latest_sha,
-        building_sha,
+        building_sha: None,
         version,
         download_url: setup_asset.browser_download_url.clone(),
         api_asset_url: setup_asset.url.clone(),
