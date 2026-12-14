@@ -30,6 +30,7 @@ import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { RecipeDeployerWizard } from "@/admin/RecipeDeployerWizard";
 import { getTranslations } from "@/i18n/translations";
 import {
+  clearFxServerLogs,
   executeResourceAction,
   getFxServerStatus,
   getLivePlayers,
@@ -45,6 +46,7 @@ import {
   pickZipFileDialog,
   readServerCfg,
   sendFxServerCommand,
+  setHitchFilter,
   startFxServer,
   stopFxServer,
   windowClose,
@@ -216,6 +218,7 @@ export default function AdminApp() {
   const [scriptSearch, setScriptSearch] = useState("");
   const [scriptBusy, setScriptBusy] = useState<string | null>(null);
   const [updateCheckSignal, setUpdateCheckSignal] = useState(0);
+  const [hideHitch, setHideHitch] = useState(true);
   const [showSecrets, setShowSecrets] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -805,6 +808,43 @@ export default function AdminApp() {
                         </span>
                       </button>
                     </div>
+
+                    {fxSubTab === "console" && (
+                      <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                        <label
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            fontSize: 12,
+                            color: "var(--text-secondary)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={hideHitch}
+                            onChange={(e) => {
+                              const next = e.target.checked;
+                              setHideHitch(next);
+                              void setHitchFilter(next);
+                            }}
+                          />
+                          <span>Ẩn spam Hitch</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="glass-btn"
+                          style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+                          onClick={() => {
+                            setLogs([]);
+                            void clearFxServerLogs();
+                          }}
+                        >
+                          <span>Xóa log</span>
+                        </button>
+                      </div>
+                    )}
 
                     {fxSubTab === "scripts" && (
                       <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>

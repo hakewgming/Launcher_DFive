@@ -46,22 +46,29 @@ async fn index_html() -> Html<&'static str> {
     Html(DFIVE_ADMIN_WEB_HTML)
 }
 
+#[derive(Deserialize)]
+struct HitchFilterBody {
+    hide_hitch: bool,
+}
+
 async fn api_status(State(st): State<WebAppState>) -> Json<serde_json::Value> {
     let cfg = read_admin_config_sync();
     let data_dir = cfg.effective_data_dir();
     if st.fx.is_running() {
-        let _ = st.fx.fetch_live_resources().await;
+        let _ = st.fx.fetch_live_resources(false).await;
     }
     let status = build_status_info(&st.fx, &cfg.fx_server_path, &data_dir);
     let metrics = collect_system_metrics(&st.fx);
     let active_port = st.fx.server_port.lock().map(|g| *g).unwrap_or(cfg.server_port);
-    let players = fetch_live_players_internal(active_port).await;
+    let players = fetch_live_players_internal(&st.fx, active_port).await;
+    let hide_hitch = st.fx.suppress_hitch.lock().map(|g| *g).unwrap_or(true);
     Json(serde_json::json!({
         "serverName": cfg.server_name,
         "serverPort": active_port,
         "webPort": cfg.web_port,
         "onesync": cfg.onesync,
         "activeBasePath": data_dir,
+        "hideHitch": hide_hitch,
         "status": status,
         "metrics": metrics,
         "playersCount": players.len(),
@@ -72,6 +79,31 @@ async fn api_status(State(st): State<WebAppState>) -> Json<serde_json::Value> {
 async fn api_logs(State(st): State<WebAppState>) -> Json<Vec<String>> {
     let logs = st.fx.logs.lock().map(|g| g.clone()).unwrap_or_default();
     Json(logs)
+}
+
+async fn api_clear_logs(State(st): State<WebAppState>) -> Json<ApiMsg> {
+    st.fx.clear_logs();
+    Json(ApiMsg {
+        ok: true,
+        message: "Đã xóa sạch Console log.".to_string(),
+    })
+}
+
+async fn api_hitch_filter(
+    State(st): State<WebAppState>,
+    Json(body): Json<HitchFilterBody>,
+) -> Json<ApiMsg> {
+    if let Ok(mut g) = st.fx.suppress_hitch.lock() {
+        *g = body.hide_hitch;
+    }
+    Json(ApiMsg {
+        ok: true,
+        message: if body.hide_hitch {
+            "Đã bật ẩn spam Hitch Warning.".to_string()
+        } else {
+            "Đã hiện lại Hitch Warning.".to_string()
+        },
+    })
 }
 
 async fn api_console(
@@ -172,6 +204,8 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route("/", get(index_html))
             .route("/api/status", get(api_status))
             .route("/api/logs", get(api_logs))
+            .route("/api/logs/clear", post(api_clear_logs))
+            .route("/api/logs/hitch-filter", post(api_hitch_filter))
             .route("/api/console", post(api_console))
             .route("/api/server/start", post(api_server_start))
             .route("/api/server/stop", post(api_server_stop))
@@ -268,6 +302,16 @@ const DFIVE_ADMIN_WEB_HTML: &str = r#"<!doctype html>
 
   <section id="tab-console" class="hidden">
     <div class="card">
+      <div class="res-toolbar">
+        <strong>Live Console</strong>
+        <div class="actions">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer">
+            <input id="chkHideHitch" type="checkbox" checked onchange="toggleHitchFilter(this.checked)" style="width:auto" />
+            <span>Ẩn spam Hitch Warning</span>
+          </label>
+          <button class="btn" onclick="clearLogs()">Xóa log</button>
+        </div>
+      </div>
       <div id="consoleBox" class="console"></div>
       <div class="row">
         <input id="cmdInput" placeholder="Nhập lệnh FXServer (refresh, ensure qb-core, stop qb-core, status)..." onkeydown="if(event.key==='Enter')sendCmd()" />
@@ -411,6 +455,14 @@ async function saveCfg(){
   const r=await fetch('/api/cfg',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})}).then(x=>x.json());
   toast(r.message, !r.ok);
 }
+async function clearLogs(){
+  const r=await fetch('/api/logs/clear',{method:'POST'}).then(x=>x.json());
+  toast(r.message, !r.ok); await refreshLogs();
+}
+async function toggleHitchFilter(hide){
+  const r=await fetch('/api/logs/hitch-filter',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hide_hitch:hide})}).then(x=>x.json());
+  toast(r.message, !r.ok);
+}
 async function refreshLogs(){
   const logs=await fetch('/api/logs').then(x=>x.json());
   const box=document.getElementById('consoleBox');
@@ -422,6 +474,8 @@ async function refresh(){
   try{
     const d=await fetch('/api/status').then(x=>x.json());
     _serverRunning = !!d.status.running;
+    const chk = document.getElementById('chkHideHitch');
+    if (chk && typeof d.hideHitch === 'boolean') chk.checked = d.hideHitch;
     document.getElementById('srvName').textContent=d.serverName;
     const badge=document.getElementById('srvBadge');
     badge.textContent=_serverRunning?'ONLINE':'OFFLINE';
@@ -437,7 +491,7 @@ async function refresh(){
   }catch(e){}
 }
 refresh(); refreshLogs();
-setInterval(()=>{refresh();refreshLogs();},2500);
+setInterval(()=>{refresh();refreshLogs();},4000);
 </script>
 </body>
 </html>

@@ -51,10 +51,29 @@ pub struct FxServerState {
     pub server_port: Arc<Mutex<u16>>,
     pub resource_states: Arc<Mutex<HashMap<String, String>>>,
     pub app_handle: Arc<Mutex<Option<AppHandle>>>,
+    pub http_client: reqwest::Client,
+    pub sys_monitor: Arc<Mutex<(System, Instant, SystemMetrics)>>,
+    pub cached_disk_scan: Arc<Mutex<Option<(String, Instant, Vec<String>, Option<String>)>>>,
+    pub last_bridge_poll: Arc<Mutex<Option<Instant>>>,
+    pub suppress_hitch: Arc<Mutex<bool>>,
+    pub hitch_tracker: Arc<Mutex<(u64, Instant)>>,
 }
 
 impl FxServerState {
     pub fn new() -> Self {
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        let mut sys = System::new();
+        sys.refresh_memory();
+        let init_metrics = SystemMetrics {
+            cpu_percent: 0.0,
+            ram_used_mb: sys.used_memory() / (1024 * 1024),
+            ram_total_mb: sys.total_memory() / (1024 * 1024),
+            uptime_secs: 0,
+        };
+        let past = Instant::now() - Duration::from_secs(10);
         Self {
             child: Arc::new(Mutex::new(None)),
             logs: Arc::new(Mutex::new(Vec::new())),
@@ -64,6 +83,12 @@ impl FxServerState {
             server_port: Arc::new(Mutex::new(30120)),
             resource_states: Arc::new(Mutex::new(HashMap::new())),
             app_handle: Arc::new(Mutex::new(None)),
+            http_client,
+            sys_monitor: Arc::new(Mutex::new((sys, past, init_metrics))),
+            cached_disk_scan: Arc::new(Mutex::new(None)),
+            last_bridge_poll: Arc::new(Mutex::new(None)),
+            suppress_hitch: Arc::new(Mutex::new(true)),
+            hitch_tracker: Arc::new(Mutex::new((0, Instant::now()))),
         }
     }
 
@@ -73,8 +98,59 @@ impl FxServerState {
         }
     }
 
+    pub fn clear_logs(&self) {
+        if let Ok(mut guard) = self.logs.lock() {
+            guard.clear();
+        }
+        if let Ok(mut ht) = self.hitch_tracker.lock() {
+            *ht = (0, Instant::now());
+        }
+    }
+
+    pub fn invalidate_disk_cache(&self) {
+        if let Ok(mut guard) = self.cached_disk_scan.lock() {
+            *guard = None;
+        }
+    }
+
     pub fn push_log(&self, line: String) {
         let clean = strip_ansi(&line);
+
+        // Suppress FXServer hitch-warning spam so real script logs & errors stay visible
+        let low = clean.to_lowercase();
+        let is_hitch = low.contains("thread hitch warning") && low.contains("timer interval of");
+        if is_hitch {
+            let suppress = self.suppress_hitch.lock().map(|g| *g).unwrap_or(true);
+            if suppress {
+                let mut summary_to_emit: Option<String> = None;
+                if let Ok(mut ht) = self.hitch_tracker.lock() {
+                    ht.0 += 1;
+                    if ht.1.elapsed() >= Duration::from_secs(60) {
+                        let count = ht.0;
+                        ht.0 = 0;
+                        ht.1 = Instant::now();
+                        summary_to_emit = Some(format!(
+                            "[DFive Admin] ⚠ Đã tự động ẩn {count} dòng cảnh báo hitch (CPU/VPS tải cao) trong 60s qua để giữ Console sạch."
+                        ));
+                    }
+                }
+                if let Some(msg) = summary_to_emit {
+                    if let Ok(mut guard) = self.logs.lock() {
+                        guard.push(msg.clone());
+                        if guard.len() > 500 {
+                            let drain_n = guard.len() - 500;
+                            guard.drain(0..drain_n);
+                        }
+                    }
+                    if let Ok(guard) = self.app_handle.lock() {
+                        if let Some(ref handle) = *guard {
+                            let _ = handle.emit("fxserver-log", msg);
+                        }
+                    }
+                }
+                return;
+            }
+        }
 
         // Opportunistically track Started / Stopped resource lines from FXServer stdout
         if let Some(rest) = clean.split("Started resource ").nth(1) {
@@ -153,25 +229,36 @@ impl FxServerState {
     }
 
     /// Queries the internal `dfive_bridge` HTTP endpoint inside FXServer for live resource states.
-    pub async fn fetch_live_resources(&self) -> Option<Vec<ResourceEntry>> {
+    /// Throttled to once every 4s unless `force` is true (e.g., right after start/stop/restart/refresh).
+    pub async fn fetch_live_resources(&self, force: bool) -> Option<Vec<ResourceEntry>> {
         if !self.is_running() {
             return None;
         }
+        if !force {
+            if let Ok(guard) = self.last_bridge_poll.lock() {
+                if let Some(last) = *guard {
+                    if last.elapsed() < Duration::from_secs(4) {
+                        return None;
+                    }
+                }
+            }
+        }
+        if let Ok(mut guard) = self.last_bridge_poll.lock() {
+            *guard = Some(Instant::now());
+        }
+
         let token = self.bridge_token.lock().map(|g| g.clone()).unwrap_or_default();
         let port = self.server_port.lock().map(|g| *g).unwrap_or(30120);
         if token.is_empty() {
             return None;
         }
 
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(1500))
-            .build()
-            .ok()?;
-
         let url = format!("http://127.0.0.1:{port}/dfive_bridge/resources");
-        let resp = client
+        let resp = self
+            .http_client
             .get(&url)
             .header("X-DFive-Token", &token)
+            .timeout(Duration::from_millis(1500))
             .send()
             .await
             .ok()?;
@@ -218,32 +305,30 @@ impl FxServerState {
 
         // 1. Primary: dfive_bridge HTTP ExecuteCommand (exact same native API as txAdmin)
         if !token.is_empty() {
-            if let Ok(client) = reqwest::Client::builder()
-                .timeout(Duration::from_secs(3))
-                .build()
+            let url = format!("http://127.0.0.1:{port}/dfive_bridge/exec");
+            if let Ok(resp) = self
+                .http_client
+                .post(&url)
+                .header("X-DFive-Token", &token)
+                .json(&serde_json::json!({ "command": clean_cmd }))
+                .send()
+                .await
             {
-                let url = format!("http://127.0.0.1:{port}/dfive_bridge/exec");
-                if let Ok(resp) = client
-                    .post(&url)
-                    .header("X-DFive-Token", &token)
-                    .json(&serde_json::json!({ "command": clean_cmd }))
-                    .send()
-                    .await
-                {
-                    if resp.status().is_success() {
-                        // Brief settle pause for resource state transitions (ensure/stop/restart/refresh)
-                        let lower = clean_cmd.to_lowercase();
-                        if lower.starts_with("ensure ")
-                            || lower.starts_with("start ")
-                            || lower.starts_with("stop ")
-                            || lower.starts_with("restart ")
-                            || lower == "refresh"
-                        {
-                            tokio::time::sleep(Duration::from_millis(220)).await;
-                            let _ = self.fetch_live_resources().await;
-                        }
-                        return Ok(format!("Đã thực thi lệnh: {clean_cmd}"));
+                if resp.status().is_success() {
+                    let lower = clean_cmd.to_lowercase();
+                    if lower == "refresh" {
+                        self.invalidate_disk_cache();
                     }
+                    if lower.starts_with("ensure ")
+                        || lower.starts_with("start ")
+                        || lower.starts_with("stop ")
+                        || lower.starts_with("restart ")
+                        || lower == "refresh"
+                    {
+                        tokio::time::sleep(Duration::from_millis(220)).await;
+                        let _ = self.fetch_live_resources(true).await;
+                    }
+                    return Ok(format!("Đã thực thi lệnh: {clean_cmd}"));
                 }
             }
         }
@@ -438,7 +523,28 @@ pub fn build_status_info(
     let cfg_path = data_root.join("server.cfg");
     let res_dir = data_root.join("resources");
     let running = state.is_running();
-    let installed = list_top_resources(&res_dir);
+
+    // Cache recursive disk scan for 15s per data_dir to avoid NTFS I/O spikes on VPS
+    let (installed, detected_framework) = {
+        let mut cached_hit: Option<(Vec<String>, Option<String>)> = None;
+        if let Ok(guard) = state.cached_disk_scan.lock() {
+            if let Some((ref cached_dir, ref at, ref list, ref fw)) = *guard {
+                if cached_dir == data_dir && at.elapsed() < Duration::from_secs(15) {
+                    cached_hit = Some((list.clone(), fw.clone()));
+                }
+            }
+        }
+        if let Some(hit) = cached_hit {
+            hit
+        } else {
+            let list = list_top_resources(&res_dir);
+            let fw = detect_framework(&res_dir);
+            if let Ok(mut guard) = state.cached_disk_scan.lock() {
+                *guard = Some((data_dir.to_string(), Instant::now(), list.clone(), fw.clone()));
+            }
+            (list, fw)
+        }
+    };
 
     let live_map = state
         .resource_states
@@ -485,31 +591,49 @@ pub fn build_status_info(
         uptime_secs: state.uptime_secs(),
         installed_resources: installed,
         resources,
-        detected_framework: detect_framework(&res_dir),
+        detected_framework,
     }
 }
 
 #[tauri::command]
-pub fn get_fxserver_status(
+pub async fn get_fxserver_status(
     state: tauri::State<'_, FxServerState>,
     server_dir: String,
     base_dir: Option<String>,
-) -> FxServerStatusInfo {
+) -> Result<FxServerStatusInfo, String> {
     let effective = base_dir
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| server_dir.clone());
-    build_status_info(&state, &server_dir, &effective)
+    if state.is_running() {
+        let _ = state.fetch_live_resources(false).await;
+    }
+    Ok(build_status_info(&state, &server_dir, &effective))
 }
 
 pub fn collect_system_metrics(state: &FxServerState) -> SystemMetrics {
-    let mut sys = System::new();
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
+    let uptime = state.uptime_secs();
+    if let Ok(mut guard) = state.sys_monitor.lock() {
+        let (ref mut sys, ref mut last_refresh, ref mut cached) = *guard;
+        if last_refresh.elapsed() >= Duration::from_secs(3) {
+            sys.refresh_cpu_usage();
+            sys.refresh_memory();
+            *last_refresh = Instant::now();
+            *cached = SystemMetrics {
+                cpu_percent: sys.global_cpu_usage(),
+                ram_used_mb: sys.used_memory() / (1024 * 1024),
+                ram_total_mb: sys.total_memory() / (1024 * 1024),
+                uptime_secs: uptime,
+            };
+        } else {
+            cached.uptime_secs = uptime;
+        }
+        return cached.clone();
+    }
     SystemMetrics {
-        cpu_percent: sys.global_cpu_usage(),
-        ram_used_mb: sys.used_memory() / (1024 * 1024),
-        ram_total_mb: sys.total_memory() / (1024 * 1024),
-        uptime_secs: state.uptime_secs(),
+        cpu_percent: 0.0,
+        ram_used_mb: 0,
+        ram_total_mb: 0,
+        uptime_secs: uptime,
     }
 }
 
@@ -518,16 +642,35 @@ pub fn get_system_metrics(state: tauri::State<'_, FxServerState>) -> SystemMetri
     collect_system_metrics(&state)
 }
 
-pub async fn fetch_live_players_internal(port: u16) -> Vec<LivePlayer> {
+#[tauri::command]
+pub fn clear_fxserver_logs(state: tauri::State<'_, FxServerState>) -> Result<(), String> {
+    state.clear_logs();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_hitch_filter(
+    state: tauri::State<'_, FxServerState>,
+    hide_hitch: bool,
+) -> Result<bool, String> {
+    if let Ok(mut g) = state.suppress_hitch.lock() {
+        *g = hide_hitch;
+    }
+    Ok(hide_hitch)
+}
+
+pub async fn fetch_live_players_internal(state: &FxServerState, port: u16) -> Vec<LivePlayer> {
+    if !state.is_running() {
+        return Vec::new();
+    }
     let url = format!("http://127.0.0.1:{port}/players.json");
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(2))
-        .build()
+    match state
+        .http_client
+        .get(&url)
+        .timeout(Duration::from_millis(1200))
+        .send()
+        .await
     {
-        Ok(c) => c,
-        Err(_) => return Vec::new(),
-    };
-    match client.get(&url).send().await {
         Ok(resp) if resp.status().is_success() => {
             resp.json::<Vec<LivePlayer>>().await.unwrap_or_default()
         }
@@ -536,8 +679,11 @@ pub async fn fetch_live_players_internal(port: u16) -> Vec<LivePlayer> {
 }
 
 #[tauri::command]
-pub async fn get_live_players(port: u16) -> Vec<LivePlayer> {
-    fetch_live_players_internal(port).await
+pub async fn get_live_players(
+    state: tauri::State<'_, FxServerState>,
+    port: u16,
+) -> Result<Vec<LivePlayer>, String> {
+    Ok(fetch_live_players_internal(&state, port).await)
 }
 
 async fn download_bytes_to_file(
