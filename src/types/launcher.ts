@@ -15,6 +15,8 @@ export interface LauncherSettings {
 /** Private Admin FXServer & DFive Admin settings (only inside DFive FXServer Manager app) */
 export interface AdminConfig {
   fxServerPath: string;
+  activeBasePath: string;
+  onesync: string;
   serverName: string;
   serverHost: string;
   serverPort: number;
@@ -24,12 +26,58 @@ export interface AdminConfig {
   updaterMode: "github" | "cdn";
   updaterUrl: string;
   gitSourceRepo: string;
+  githubToken: string;
   serverLicenseKey: string;
   mysqlConnectionString: string;
   language: Language;
   setupCompleted: boolean;
   adminUsername: string;
   adminPasswordHash: string;
+}
+
+export interface PopularRecipe {
+  name: string;
+  author: string;
+  version: string;
+  description: string;
+  url: string;
+  tags: string[];
+  game: string;
+}
+
+export interface ParsedRecipeSummary {
+  engine: number;
+  onesync: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  taskCount: number;
+  needsDatabase: boolean;
+  variables: Record<string, string>;
+  taskPreviews: string[];
+}
+
+export interface DeploymentLocation {
+  deploymentId: string;
+  basePath: string;
+}
+
+export interface RecipeProgressPayload {
+  step: number;
+  total: number;
+  percent: number;
+  action: string;
+  detail: string;
+  status: "running" | "done" | "error";
+}
+
+export interface RecipeDeployResult {
+  basePath: string;
+  deploymentId: string;
+  onesync: string;
+  resourcesCount: number;
+  message: string;
 }
 
 export interface ServerStatus {

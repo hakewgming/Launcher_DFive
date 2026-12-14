@@ -183,11 +183,12 @@ export async function updateDiscordPresence(
 /* ================= Local FXServer & Framework Manager ================= */
 
 export async function getFxServerStatus(
-  serverDir: string
+  serverDir: string,
+  baseDir?: string
 ): Promise<FxServerStatusInfo> {
   if (!isTauriRuntime()) {
     return {
-      serverDir,
+      serverDir: baseDir || serverDir,
       runtimeInstalled: false,
       configExists: false,
       running: false,
@@ -196,7 +197,10 @@ export async function getFxServerStatus(
     };
   }
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<FxServerStatusInfo>("get_fxserver_status", { serverDir });
+  return invoke<FxServerStatusInfo>("get_fxserver_status", {
+    serverDir,
+    baseDir: baseDir || null,
+  });
 }
 
 export async function installFxServerRuntime(
@@ -243,37 +247,120 @@ export async function getLivePlayers(port: number): Promise<
   return invoke("get_live_players", { port });
 }
 
-export async function installFramework(params: {
-  serverDir: string;
-  framework: "qbcore" | "qbx" | "esx" | "custom";
-  customRepoUrl?: string;
-  serverName: string;
-  maxPlayers: number;
-  licenseKey: string;
-  mysqlConnectionString: string;
-  onProgress: (p: FxInstallProgress) => void;
-}): Promise<string> {
+/* ================= FiveM Recipe Deployer (txAdmin-compatible) ================= */
+
+export async function fetchPopularRecipes() {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<import("@/types/launcher").PopularRecipe[]>(
+    "fetch_popular_recipes"
+  );
+}
+
+export async function fetchRecipeYaml(url: string): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("Cài đặt Framework chỉ hoạt động trên bản Desktop Windows.");
+    throw new Error("Tải Recipe YAML chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("fetch_recipe_yaml", { url });
+}
+
+export async function parseRecipeYaml(rawYaml: string) {
+  if (!isTauriRuntime()) {
+    throw new Error("Phân tích Recipe YAML chỉ hoạt động trên bản Desktop.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<import("@/types/launcher").ParsedRecipeSummary>(
+    "parse_recipe_yaml",
+    { rawYaml }
+  );
+}
+
+export async function generateDeploymentLocation(
+  txDataPath: string,
+  templateName: string
+) {
+  if (!isTauriRuntime()) {
+    return {
+      deploymentId: "Server_000000",
+      basePath: `${txDataPath}\\txData\\Server_000000.base`,
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<import("@/types/launcher").DeploymentLocation>(
+    "generate_deployment_location",
+    { txDataPath, templateName }
+  );
+}
+
+export async function deployRecipe(
+  req: {
+    rawYaml: string;
+    serverName: string;
+    deploymentId: string;
+    basePath: string;
+    svLicense: string;
+    maxClients: number;
+    port: number;
+    githubToken?: string;
+    dbHost?: string;
+    dbPort?: number;
+    dbUsername?: string;
+    dbPassword?: string;
+    dbName?: string;
+    dbDelete?: boolean;
+  },
+  onProgress: (p: import("@/types/launcher").RecipeProgressPayload) => void
+) {
+  if (!isTauriRuntime()) {
+    throw new Error("Recipe Deployer chỉ hoạt động trên bản Desktop Windows.");
   }
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
-  const unlisten = await listen<FxInstallProgress>("fxserver-progress", (ev) =>
-    params.onProgress(ev.payload)
-  );
+  const unlisten = await listen<
+    import("@/types/launcher").RecipeProgressPayload
+  >("recipe-progress", (ev) => onProgress(ev.payload));
   try {
-    return await invoke<string>("install_framework", {
-      serverDir: params.serverDir,
-      framework: params.framework,
-      customRepoUrl: params.customRepoUrl ?? null,
-      serverName: params.serverName,
-      maxPlayers: params.maxPlayers,
-      licenseKey: params.licenseKey,
-      mysqlConnectionString: params.mysqlConnectionString,
-    });
+    return await invoke<import("@/types/launcher").RecipeDeployResult>(
+      "deploy_recipe",
+      {
+        req: {
+          rawYaml: req.rawYaml,
+          serverName: req.serverName,
+          deploymentId: req.deploymentId,
+          basePath: req.basePath,
+          svLicense: req.svLicense,
+          maxClients: req.maxClients,
+          port: req.port,
+          githubToken: req.githubToken || null,
+          dbHost: req.dbHost || null,
+          dbPort: req.dbPort ?? 3306,
+          dbUsername: req.dbUsername || null,
+          dbPassword: req.dbPassword ?? "",
+          dbName: req.dbName || null,
+          dbDelete: req.dbDelete ?? false,
+        },
+      }
+    );
   } finally {
     unlisten();
   }
+}
+
+export async function useExistingServerData(params: {
+  basePath: string;
+  serverName: string;
+  port: number;
+  onesync: string;
+}) {
+  if (!isTauriRuntime()) {
+    throw new Error("Chỉ hoạt động trên bản Desktop Windows.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<import("@/types/launcher").RecipeDeployResult>(
+    "use_existing_server_data",
+    params
+  );
 }
 
 export async function importLocalResources(
@@ -287,12 +374,22 @@ export async function importLocalResources(
   return invoke<string>("import_local_resources", { sourceDir, serverDir });
 }
 
-export async function startFxServer(serverDir: string): Promise<string> {
+export async function startFxServer(
+  serverDir: string,
+  baseDir?: string,
+  onesync?: string,
+  port?: number
+): Promise<string> {
   if (!isTauriRuntime()) {
     throw new Error("Khởi động FXServer chỉ hoạt động trên bản Desktop.");
   }
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string>("start_fxserver", { serverDir });
+  return invoke<string>("start_fxserver", {
+    serverDir,
+    baseDir: baseDir || null,
+    onesync: onesync || "on",
+    port: port ?? 30120,
+  });
 }
 
 export async function stopFxServer(): Promise<string> {

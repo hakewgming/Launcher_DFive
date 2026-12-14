@@ -48,13 +48,16 @@ async fn index_html() -> Html<&'static str> {
 
 async fn api_status(State(st): State<WebAppState>) -> Json<serde_json::Value> {
     let cfg = read_admin_config_sync();
-    let status = build_status_info(&st.fx, &cfg.fx_server_path);
+    let data_dir = cfg.effective_data_dir();
+    let status = build_status_info(&st.fx, &cfg.fx_server_path, &data_dir);
     let metrics = collect_system_metrics(&st.fx);
     let players = fetch_live_players_internal(cfg.server_port).await;
     Json(serde_json::json!({
         "serverName": cfg.server_name,
         "serverPort": cfg.server_port,
         "webPort": cfg.web_port,
+        "onesync": cfg.onesync,
+        "activeBasePath": data_dir,
         "status": status,
         "metrics": metrics,
         "playersCount": players.len(),
@@ -85,7 +88,15 @@ async fn api_console(
 
 async fn api_server_start(State(st): State<WebAppState>) -> Json<ApiMsg> {
     let cfg = read_admin_config_sync();
-    match spawn_fxserver_internal(None, &st.fx, &cfg.fx_server_path) {
+    let data_dir = cfg.effective_data_dir();
+    match spawn_fxserver_internal(
+        None,
+        &st.fx,
+        &cfg.fx_server_path,
+        &data_dir,
+        &cfg.onesync,
+        cfg.server_port,
+    ) {
         Ok(msg) => Json(ApiMsg { ok: true, message: msg }),
         Err(e) => Json(ApiMsg { ok: false, message: e }),
     }
@@ -99,7 +110,15 @@ async fn api_server_stop(State(st): State<WebAppState>) -> Json<ApiMsg> {
 async fn api_server_restart(State(st): State<WebAppState>) -> Json<ApiMsg> {
     let _ = st.fx.stop_process();
     let cfg = read_admin_config_sync();
-    match spawn_fxserver_internal(None, &st.fx, &cfg.fx_server_path) {
+    let data_dir = cfg.effective_data_dir();
+    match spawn_fxserver_internal(
+        None,
+        &st.fx,
+        &cfg.fx_server_path,
+        &data_dir,
+        &cfg.onesync,
+        cfg.server_port,
+    ) {
         Ok(msg) => Json(ApiMsg { ok: true, message: msg }),
         Err(e) => Json(ApiMsg { ok: false, message: e }),
     }
@@ -125,14 +144,14 @@ async fn api_resource_action(
 
 async fn api_get_cfg() -> Json<serde_json::Value> {
     let cfg = read_admin_config_sync();
-    let path = PathBuf::from(&cfg.fx_server_path).join("server.cfg");
+    let path = PathBuf::from(cfg.effective_data_dir()).join("server.cfg");
     let content = fs::read_to_string(&path).unwrap_or_default();
     Json(serde_json::json!({ "content": content }))
 }
 
 async fn api_save_cfg(Json(body): Json<CfgBody>) -> Json<ApiMsg> {
     let cfg = read_admin_config_sync();
-    let root = PathBuf::from(&cfg.fx_server_path);
+    let root = PathBuf::from(cfg.effective_data_dir());
     let _ = fs::create_dir_all(&root);
     match fs::write(root.join("server.cfg"), body.content) {
         Ok(_) => Json(ApiMsg {

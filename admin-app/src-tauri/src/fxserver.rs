@@ -279,14 +279,18 @@ pub fn list_top_resources(resources_dir: &Path) -> Vec<String> {
     items
 }
 
-pub fn build_status_info(state: &FxServerState, server_dir: &str) -> FxServerStatusInfo {
-    let root = PathBuf::from(server_dir);
-    let bin_exe = root.join("bin").join("FXServer.exe");
-    let cfg_path = root.join("server.cfg");
-    let res_dir = root.join("resources");
+pub fn build_status_info(
+    state: &FxServerState,
+    runtime_dir: &str,
+    data_dir: &str,
+) -> FxServerStatusInfo {
+    let bin_exe = PathBuf::from(runtime_dir).join("bin").join("FXServer.exe");
+    let data_root = PathBuf::from(data_dir);
+    let cfg_path = data_root.join("server.cfg");
+    let res_dir = data_root.join("resources");
 
     FxServerStatusInfo {
-        server_dir: server_dir.to_string(),
+        server_dir: data_dir.to_string(),
         runtime_installed: bin_exe.exists(),
         config_exists: cfg_path.exists(),
         running: state.is_running(),
@@ -300,8 +304,12 @@ pub fn build_status_info(state: &FxServerState, server_dir: &str) -> FxServerSta
 pub fn get_fxserver_status(
     state: tauri::State<'_, FxServerState>,
     server_dir: String,
+    base_dir: Option<String>,
 ) -> FxServerStatusInfo {
-    build_status_info(&state, &server_dir)
+    let effective = base_dir
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| server_dir.clone());
+    build_status_info(&state, &server_dir, &effective)
 }
 
 pub fn collect_system_metrics(state: &FxServerState) -> SystemMetrics {
@@ -535,184 +543,6 @@ pub async fn import_fxserver_zip(
     Ok(format!("Đã giải nén FXServer vào {}", bin_dir.display()))
 }
 
-fn generate_server_cfg(
-    framework: &str,
-    server_name: &str,
-    max_players: u32,
-    license_key: &str,
-    mysql_conn: &str,
-) -> String {
-    let key_line = if license_key.trim().is_empty() {
-        "sv_licenseKey \"REPLACE_WITH_YOUR_CFX_LICENSE_KEY\"".to_string()
-    } else {
-        format!("sv_licenseKey \"{}\"", license_key.trim())
-    };
-
-    let framework_ensures = match framework {
-        "qbcore" => "ensure oxmysql\nensure qb-core",
-        "qbx" => "ensure oxmysql\nensure ox_lib\nensure qbx_core",
-        "esx" => "ensure oxmysql\nensure es_extended",
-        _ => "# Thêm các resource tùy chỉnh của bạn bên dưới",
-    };
-
-    format!(
-        r#"# =====================================================
-# DFive Server Configuration — {server_name}
-# Managed by DFive Admin (http://localhost:40120)
-# =====================================================
-
-endpoint_add_tcp "0.0.0.0:30120"
-endpoint_add_udp "0.0.0.0:30120"
-
-sv_hostname "{server_name}"
-sets sv_projectName "{server_name}"
-sets sv_projectDesc "Dedicated Dual Fate Roleplay Server powered by DFive"
-sets locale "vi-VN"
-sv_maxclients {max_players}
-
-set mysql_connection_string "{mysql_conn}"
-{key_line}
-
-# Core resources
-ensure mapmanager
-ensure chat
-ensure spawnmanager
-ensure sessionmanager
-ensure basic-gamemode
-ensure hardcap
-
-# Framework ({framework})
-{framework_ensures}
-"#
-    )
-}
-
-#[tauri::command]
-pub async fn install_framework(
-    app: AppHandle,
-    server_dir: String,
-    framework: String,
-    custom_repo_url: Option<String>,
-    server_name: String,
-    max_players: u32,
-    license_key: String,
-    mysql_connection_string: String,
-) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("DFive-Admin/1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let root = PathBuf::from(&server_dir);
-    let res_dir = root.join("resources");
-    fs::create_dir_all(&res_dir).map_err(|e| e.to_string())?;
-
-    let packages: Vec<(&str, String, PathBuf)> = match framework.as_str() {
-        "qbcore" => vec![
-            (
-                "qb-core",
-                "https://github.com/qbcore-framework/qb-core/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[qb]").join("qb-core"),
-            ),
-            (
-                "oxmysql",
-                "https://github.com/overextended/oxmysql/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[standalone]").join("oxmysql"),
-            ),
-            (
-                "cfx-server-data",
-                "https://github.com/citizenfx/cfx-server-data/archive/refs/heads/master.zip".to_string(),
-                res_dir.join("[cfx-default]"),
-            ),
-        ],
-        "qbx" => vec![
-            (
-                "qbx_core",
-                "https://github.com/Qbox-project/qbx_core/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[qbx]").join("qbx_core"),
-            ),
-            (
-                "ox_lib",
-                "https://github.com/overextended/ox_lib/archive/refs/heads/master.zip".to_string(),
-                res_dir.join("[ox]").join("ox_lib"),
-            ),
-            (
-                "oxmysql",
-                "https://github.com/overextended/oxmysql/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[ox]").join("oxmysql"),
-            ),
-        ],
-        "esx" => vec![
-            (
-                "esx_core",
-                "https://github.com/esx-framework/esx_core/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[esx]").join("esx_core"),
-            ),
-            (
-                "oxmysql",
-                "https://github.com/overextended/oxmysql/archive/refs/heads/main.zip".to_string(),
-                res_dir.join("[standalone]").join("oxmysql"),
-            ),
-        ],
-        "custom" => {
-            let repo = custom_repo_url
-                .unwrap_or_default()
-                .trim()
-                .trim_end_matches('/')
-                .trim_end_matches(".git")
-                .to_string();
-            if !repo.starts_with("https://github.com/") {
-                return Err("Vui lòng nhập URL GitHub hợp lệ (ví dụ: https://github.com/user/my-resource).".to_string());
-            }
-            let repo_name = repo.split('/').last().unwrap_or("custom_resource").to_string();
-            let zip_url = format!("{repo}/archive/refs/heads/main.zip");
-            vec![("custom-resource", zip_url, res_dir.join("[custom]").join(repo_name))]
-        }
-        _ => return Err(format!("Framework không được hỗ trợ: {framework}")),
-    };
-
-    let count = packages.len().max(1);
-    for (idx, (label, url, target_path)) in packages.iter().enumerate() {
-        let base_pct = 5.0 + (idx as f64 / count as f64) * 85.0;
-        let span_pct = 85.0 / count as f64;
-        let tmp_zip = root.join(format!(".tmp_{label}.zip"));
-
-        let res = download_bytes_to_file(&client, url, &tmp_zip, &app, label, base_pct, span_pct * 0.7).await;
-        if let Err(e) = res {
-            if framework == "custom" && url.ends_with("main.zip") {
-                let fallback_url = url.replace("main.zip", "master.zip");
-                download_bytes_to_file(&client, &fallback_url, &tmp_zip, &app, label, base_pct, span_pct * 0.7).await?;
-            } else {
-                return Err(e);
-            }
-        }
-
-        emit_fx_progress(
-            &app,
-            "extracting",
-            base_pct + span_pct * 0.85,
-            &format!("Đang giải nén {label}..."),
-        );
-        extract_zip_file(&tmp_zip, target_path, true)?;
-        let _ = fs::remove_file(&tmp_zip);
-    }
-
-    let cfg_path = root.join("server.cfg");
-    if !cfg_path.exists() || framework != "custom" {
-        let cfg_content = generate_server_cfg(
-            &framework,
-            &server_name,
-            max_players,
-            &license_key,
-            &mysql_connection_string,
-        );
-        fs::write(&cfg_path, cfg_content).map_err(|e| e.to_string())?;
-    }
-
-    emit_fx_progress(&app, "done", 100.0, "Cài đặt source framework hoàn tất!");
-    Ok(format!("Đã cài đặt {} vào {}", framework.to_uppercase(), res_dir.display()))
-}
-
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| e.to_string())?;
     for entry in fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
@@ -749,17 +579,23 @@ pub fn import_local_resources(source_dir: String, server_dir: String) -> Result<
 pub fn spawn_fxserver_internal(
     app: Option<AppHandle>,
     state: &FxServerState,
-    server_dir: &str,
+    runtime_dir: &str,
+    base_dir: &str,
+    onesync: &str,
+    port: u16,
 ) -> Result<String, String> {
-    let root = PathBuf::from(server_dir);
-    let exe = root.join("bin").join("FXServer.exe");
-    let cfg = root.join("server.cfg");
+    let exe = PathBuf::from(runtime_dir).join("bin").join("FXServer.exe");
+    let work_dir = PathBuf::from(base_dir);
+    let cfg = work_dir.join("server.cfg");
 
     if !exe.exists() {
-        return Err("Chưa cài đặt FXServer.exe. Hãy bấm 'Tải FXServer (server.7z)' hoặc 'Nhập server.7z / .zip' trước.".to_string());
+        return Err("Chưa cài đặt FXServer.exe. Hãy bấm 'Tải FXServer (server.7z)' hoặc 'Nhập .7z / .zip' trước.".to_string());
     }
     if !cfg.exists() {
-        return Err("Chưa có file server.cfg. Hãy cài một Framework (QBCore / QBX / ESX) hoặc tạo server.cfg trước.".to_string());
+        return Err(format!(
+            "Chưa có file server.cfg trong {}. Hãy chạy Recipe Deployer (5 bước) trước.",
+            work_dir.display()
+        ));
     }
 
     let mut guard = state.child.lock().map_err(|e| e.to_string())?;
@@ -779,11 +615,22 @@ pub fn spawn_fxserver_internal(
     if let Ok(mut pass_guard) = state.rcon_password.lock() {
         *pass_guard = rcon_secret.clone();
     }
+    if let Ok(mut port_guard) = state.server_port.lock() {
+        *port_guard = port;
+    }
+
+    let onesync_val = match onesync.trim().to_lowercase().as_str() {
+        "on" | "legacy" | "off" => onesync.trim().to_lowercase(),
+        _ => "on".to_string(),
+    };
 
     let mut child = Command::new(&exe)
-        .current_dir(&root)
+        .current_dir(&work_dir)
         .arg("+exec")
         .arg("server.cfg")
+        .arg("+set")
+        .arg("onesync")
+        .arg(&onesync_val)
         .arg("+set")
         .arg("rcon_password")
         .arg(&rcon_secret)
@@ -822,9 +669,17 @@ pub fn spawn_fxserver_internal(
     emit_fx_log(
         app.as_ref(),
         state,
-        "[DFive Admin] Đã khởi động FXServer (RCON local đã bật)...",
+        &format!(
+            "[DFive Admin] Khởi chạy FXServer độc lập tại {} (+set onesync {})",
+            work_dir.display(),
+            onesync_val
+        ),
     );
-    Ok("Đã khởi động FXServer thành công.".to_string())
+    Ok(format!(
+        "Đã khởi động FXServer từ {} (onesync: {}).",
+        work_dir.display(),
+        onesync_val
+    ))
 }
 
 #[tauri::command]
@@ -832,8 +687,22 @@ pub fn start_fxserver(
     app: AppHandle,
     state: tauri::State<'_, FxServerState>,
     server_dir: String,
+    base_dir: Option<String>,
+    onesync: Option<String>,
+    port: Option<u16>,
 ) -> Result<String, String> {
-    spawn_fxserver_internal(Some(app), &state, &server_dir)
+    let effective_base = base_dir
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| server_dir.clone());
+    let onesync_str = onesync.unwrap_or_else(|| "on".to_string());
+    spawn_fxserver_internal(
+        Some(app),
+        &state,
+        &server_dir,
+        &effective_base,
+        &onesync_str,
+        port.unwrap_or(30120),
+    )
 }
 
 #[tauri::command]
