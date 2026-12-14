@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import {
-  fetchLiveLauncherCms,
+  fetchBestLauncherCms,
   loadCachedLauncherCms,
   type LauncherCmsConfig,
 } from "@/services/launcherCmsClient";
@@ -157,15 +157,12 @@ export default function App() {
     };
   }, []);
 
-  // Sync live Launcher CMS (logos, images, text, news, notifications, server) from DFive Admin
+  // Sync live Launcher CMS (VPS IP, Port, logos, images, text, news, notifications)
+  // from GitHub Raw HTTPS (for all internet players) + local DFive Admin (for VPS testing)
   useEffect(() => {
     let active = true;
     const syncCms = async () => {
-      const live =
-        (await fetchLiveLauncherCms(adminCmsBaseUrl)) ??
-        (adminCmsBaseUrl !== "http://127.0.0.1:40120"
-          ? await fetchLiveLauncherCms("http://127.0.0.1:40120")
-          : null);
+      const live = await fetchBestLauncherCms(adminCmsBaseUrl);
       if (!active || !live) return;
       setCms((prev) => {
         if (prev.updatedAt && live.updatedAt && prev.updatedAt === live.updatedAt) {
@@ -176,7 +173,7 @@ export default function App() {
       });
     };
     void syncCms();
-    const timer = window.setInterval(() => void syncCms(), 15000);
+    const timer = window.setInterval(() => void syncCms(), 30000);
     return () => {
       active = false;
       window.clearInterval(timer);

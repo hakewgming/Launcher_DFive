@@ -1,0 +1,111 @@
+{
+  "brandName": "DFive",
+  "fullName": "DFive Launcher",
+  "serverName": "Dual Fate Roleplay • DFive",
+  "serverHost": "127.0.0.1",
+  "serverPort": 30120,
+  "maxPlayers": 200,
+  "iconLogoUrl": "/brand/dfive-icon.png",
+  "wordmarkLogoUrl": "/brand/dfive-wordmark.png",
+  "splashBackgroundUrl": "/artworks/hero-main.jpg",
+  "playButtonTextVi": "CHƠI NGAY",
+  "playButtonTextEn": "PLAY NOW",
+  "discordUrl": "https://discord.gg/dfive",
+  "websiteUrl": "https://dfive.vn",
+  "rulesUrl": "https://dfive.vn/rules",
+  "maintenanceMode": false,
+  "maintenanceMessageVi": "Server đang bảo trì định kỳ. Vui lòng quay lại sau ít phút!",
+  "maintenanceMessageEn": "Server is currently under maintenance. Please check back shortly!",
+  "feedItems": [
+    {
+      "id": "main-server",
+      "category": "server",
+      "badgeVi": "SERVER CHÍNH",
+      "badgeEn": "MAIN SERVER",
+      "titleVi": "Dual Fate Roleplay • Season 2",
+      "titleEn": "Dual Fate Roleplay • Season 2",
+      "subtitleVi": "DFive • Los Santos • Direct Connect",
+      "subtitleEn": "DFive • Los Santos • Direct Connect",
+      "descriptionVi": "Trải nghiệm thành phố nhập vai thế hệ mới trên nền tảng DFive độc quyền. Tối ưu FPS mượt mà, đồng bộ tự động và kết nối thẳng chỉ với một cú nhấp.",
+      "descriptionEn": "Experience next-gen roleplay built on the exclusive DFive platform. Smooth FPS optimization, automatic updates, and one-click direct connect.",
+      "date": "LIVE",
+      "artwork": "/artworks/hero-main.jpg",
+      "highlightsVi": [
+        "Kết nối trực tiếp ổn định, không cần tìm qua danh sách server công cộng",
+        "Hệ thống kinh tế, nghề nghiệp và băng đảng cân bằng cho Season 2",
+        "Đồng bộ tài nguyên & tự động cập nhật client ngay trên DFive Launcher"
+      ],
+      "highlightsEn": [
+        "Direct connect to the main server without public browser clutter",
+        "Rebalanced economy, jobs, and faction systems for Season 2",
+        "Automatic client synchronization directly inside DFive Launcher"
+      ]
+    },
+    {
+      "id": "patch-2-4",
+      "category": "update",
+      "badgeVi": "BẢN CẬP NHẬT MỚI",
+      "badgeEn": "NEW UPDATE",
+      "titleVi": "Underground Tuning v2.4",
+      "titleEn": "Underground Tuning v2.4",
+      "subtitleVi": "Gara độ xe & tối ưu Shader",
+      "subtitleEn": "Custom Garage & Shader Pack",
+      "descriptionVi": "Bổ sung 18 mẫu xe JDM độ thân rộng, hệ thống tinh chỉnh ECU thời gian thực và cải thiện hiệu năng dựng hình ban đêm giúp tăng thêm 15% FPS.",
+      "descriptionEn": "Adds 18 widebody JDM vehicles, real-time ECU tuning, and night-time rendering improvements boosting FPS by up to 15%.",
+      "date": "12/12/2026",
+      "version": "v2.4.0",
+      "artwork": "/artworks/hero-update.jpg",
+      "highlightsVi": [
+        "18 mẫu xe độ mới với âm thanh động cơ tùy chỉnh riêng",
+        "Hệ thống Gara ngầm mới tại khu công nghiệp Cypress Flats",
+        "Giảm dung lượng cache server xuống 30% giúp vào game nhanh hơn"
+      ],
+      "highlightsEn": [
+        "18 new custom-tuned vehicles with bespoke engine audio",
+        "New underground tuning bay in Cypress Flats",
+        "30% smaller server cache footprint for faster loading times"
+      ]
+    },
+    {
+      "id": "coastal-rush",
+      "category": "event",
+      "badgeVi": "SỰ KIỆN TUẦN",
+      "badgeEn": "WEEKLY EVENT",
+      "titleVi": "Coastal Sunset Grand Prix",
+      "titleEn": "Coastal Sunset Grand Prix",
+      "subtitleVi": "Giải đua cao tốc ven biển",
+      "subtitleEn": "Pacific Coast Highway Race",
+      "descriptionVi": "Tham gia giải đua đường trường dọc tuyến đường biển phía Tây vào 20:00 Thứ Bảy tuần này. Tổng giải thưởng tiền mặt in-game và siêu xe phiên bản giới hạn.",
+      "descriptionEn": "Join the coastal highway championship this Saturday at 20:00. Compete for in-game cash prizes and a limited-edition hypercar.",
+      "date": "14/12/2026",
+      "artwork": "/artworks/hero-event.jpg",
+      "highlightsVi": [
+        "Mở đăng ký trực tiếp tại sảnh chính lúc 19:30",
+        "Cấm sử dụng Nitro nâng cấp trái phép — hệ thống tự kiểm duyệt",
+        "Top 3 nhận huy hiệu Discord & skin xe độc quyền Season 2"
+      ],
+      "highlightsEn": [
+        "Registration opens at the main plaza at 19:30",
+        "Fair-play telemetry checks enabled automatically",
+        "Top 3 racers receive exclusive Discord badges & Season 2 livery"
+      ]
+    }
+  ],
+  "notifications": [
+    {
+      "id": "n1",
+      "titleVi": "Bản cập nhật Underground Tuning v2.4 đã sẵn sàng tải xuống",
+      "titleEn": "Underground Tuning v2.4 update is ready to download",
+      "time": "10m",
+      "unread": true
+    },
+    {
+      "id": "n2",
+      "titleVi": "Server DFive Roleplay đang hoạt động ổn định",
+      "titleEn": "DFive Roleplay server is online and healthy",
+      "time": "1h",
+      "unread": true
+    }
+  ],
+  "updatedAt": 1
+}

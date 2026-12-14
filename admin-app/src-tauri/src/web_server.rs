@@ -4,13 +4,14 @@ use crate::fxserver::{
     fetch_live_players_internal, spawn_fxserver_internal, FxServerState,
 };
 use crate::launcher_cms::{
-    read_launcher_cms_sync, read_media_file, reset_launcher_cms_sync, save_launcher_cms_sync,
-    save_media_base64, LauncherCmsConfig,
+    publish_cms_to_github, read_launcher_cms_sync, read_media_file, reset_launcher_cms_sync,
+    save_launcher_cms_sync, save_media_base64, LauncherCmsConfig,
 };
 use axum::{
-    extract::{DefaultBodyLimit, Path as AxumPath, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path as AxumPath, Request, State},
     http::{header, StatusCode},
-    response::{Html, IntoResponse},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -228,16 +229,41 @@ async fn api_public_media(AxumPath(filename): AxumPath<String>) -> impl IntoResp
 }
 
 async fn api_save_launcher_cms(Json(body): Json<LauncherCmsConfig>) -> Json<serde_json::Value> {
-    match save_launcher_cms_sync(body) {
-        Ok(saved) => Json(serde_json::json!({
+    let saved = match save_launcher_cms_sync(body) {
+        Ok(s) => s,
+        Err(e) => {
+            return Json(serde_json::json!({
+                "ok": false,
+                "message": e,
+            }))
+        }
+    };
+
+    // Automatically push to GitHub public/launcher-cms.json if GitHub Token is configured
+    let admin_cfg = read_admin_config_sync();
+    let tok = admin_cfg.github_token.trim().to_string();
+    if !tok.is_empty() {
+        match publish_cms_to_github(&saved, "hakewgming/Launcher_DFive", &tok).await {
+            Ok(published) => Json(serde_json::json!({
+                "ok": true,
+                "publishedToGithub": true,
+                "message": "Đã lưu & đồng bộ ra toàn bộ Public DFive Launcher (GitHub) thành công!",
+                "cms": published,
+            })),
+            Err(e) => Json(serde_json::json!({
+                "ok": true,
+                "publishedToGithub": false,
+                "message": format!("Đã lưu trên VPS, nhưng đồng bộ GitHub thất bại: {e}"),
+                "cms": saved,
+            })),
+        }
+    } else {
+        Json(serde_json::json!({
             "ok": true,
-            "message": "Đã lưu & áp dụng cấu hình Launcher CMS thành công!",
+            "publishedToGithub": false,
+            "message": "Đã lưu trên VPS! (Nhập GitHub Token vào tab 'Bảo mật' của DFive FXServer Manager để tự đẩy IP & ảnh ra mọi máy người chơi).",
             "cms": saved,
-        })),
-        Err(e) => Json(serde_json::json!({
-            "ok": false,
-            "message": e,
-        })),
+        }))
     }
 }
 
@@ -269,11 +295,36 @@ async fn api_upload_launcher_media(Json(body): Json<MediaUploadBody>) -> Json<se
     }
 }
 
+/// Security guard: blocks all external IPs from accessing DFive Admin control routes.
+/// Only `127.0.0.1` / `::1` (local VPS) may control FXServer, console, CFG, or edit CMS.
+async fn localhost_only_guard(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !addr.ip().is_loopback() {
+        return (
+            StatusCode::FORBIDDEN,
+            "403 Forbidden: DFive Admin chỉ cho phép truy cập từ localhost (127.0.0.1) trên VPS.",
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 /// Spawns the built-in DFive Admin (txAdmin-style) Web Dashboard on http://0.0.0.0:40120
+/// with strict localhost-only protection on Admin routes and public read-only CMS endpoints.
 pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
     let state = WebAppState { fx: fx_state };
     tauri::async_runtime::spawn(async move {
-        let app = Router::new()
+        let public_routes = Router::new()
+            .route(
+                "/api/public/launcher-content",
+                get(api_public_launcher_content),
+            )
+            .route("/api/public/media/:filename", get(api_public_media));
+
+        let admin_routes = Router::new()
             .route("/", get(index_html))
             .route("/api/status", get(api_status))
             .route("/api/logs", get(api_logs))
@@ -285,21 +336,33 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route("/api/server/restart", post(api_server_restart))
             .route("/api/resources/action", post(api_resource_action))
             .route("/api/cfg", get(api_get_cfg).post(api_save_cfg))
-            .route("/api/public/launcher-content", get(api_public_launcher_content))
-            .route("/api/public/media/:filename", get(api_public_media))
             .route(
                 "/api/admin/launcher-cms",
                 get(api_public_launcher_content).post(api_save_launcher_cms),
             )
-            .route("/api/admin/launcher-cms/upload", post(api_upload_launcher_media))
-            .route("/api/admin/launcher-cms/reset", post(api_reset_launcher_cms))
+            .route(
+                "/api/admin/launcher-cms/upload",
+                post(api_upload_launcher_media),
+            )
+            .route(
+                "/api/admin/launcher-cms/reset",
+                post(api_reset_launcher_cms),
+            )
+            .layer(middleware::from_fn(localhost_only_guard));
+
+        let app = public_routes
+            .merge(admin_routes)
             .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
             .layer(CorsLayer::permissive())
             .with_state(state);
 
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         if let Ok(listener) = tokio::net::TcpListener::bind(addr).await {
-            let _ = axum::serve(listener, app).await;
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await;
         }
     });
 }
