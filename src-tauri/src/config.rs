@@ -18,6 +18,12 @@ pub struct LauncherSettings {
     pub discord_rpc_enabled: bool,
     #[serde(default = "default_true")]
     pub auto_update_on_play: bool,
+    #[serde(default = "default_window_mode")]
+    pub window_mode: String, // "fullscreen" | "windowed"
+    #[serde(default = "default_bgm_volume")]
+    pub bgm_volume: u8, // 0..=100 (default 35%)
+    #[serde(default)]
+    pub bgm_muted: bool,
 }
 
 fn default_launch_args() -> String {
@@ -28,6 +34,12 @@ fn default_language() -> String {
 }
 fn default_true() -> bool {
     true
+}
+fn default_window_mode() -> String {
+    String::from("fullscreen")
+}
+fn default_bgm_volume() -> u8 {
+    35
 }
 
 pub fn default_client_dir() -> String {
@@ -47,6 +59,9 @@ impl Default for LauncherSettings {
             language: default_language(),
             discord_rpc_enabled: true,
             auto_update_on_play: true,
+            window_mode: default_window_mode(),
+            bgm_volume: default_bgm_volume(),
+            bgm_muted: false,
         }
     }
 }

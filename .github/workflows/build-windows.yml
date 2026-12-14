@@ -47,9 +47,11 @@ jobs:
       - name: Generate build-meta.json (Public Launcher)
         shell: pwsh
         run: |
+          $setup = (Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).Name
           @{
             sha = "${{ github.sha }}"
             version = "1.0.0"
+            setupAsset = $setup
             builtAt = (Get-Date).ToUniversalTime().ToString("o")
           } | ConvertTo-Json | Set-Content -Path "src-tauri/target/release/build-meta.json" -Encoding UTF8
 

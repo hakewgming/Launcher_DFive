@@ -59,7 +59,7 @@ fn default_setup_asset_for_tag(release_tag: &str) -> &'static str {
     if release_tag.to_lowercase().contains("admin") {
         "DFive.FXServer.Manager_1.0.0_x64-setup.exe"
     } else {
-        "DFive.Launcher_1.0.0_x64-setup.exe"
+        "DFive_1.0.0_x64-setup.exe"
     }
 }
 

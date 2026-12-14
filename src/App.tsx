@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import {
@@ -7,6 +7,7 @@ import {
   type LauncherCmsConfig,
 } from "@/services/launcherCmsClient";
 import {
+  applyWindowDisplayMode,
   bootstrapWorkspace,
   checkAppSelfUpdate,
   clearClientCache,
@@ -27,6 +28,7 @@ import type {
   NotificationItem,
   ServerStatus,
   UpdateProgress,
+  WindowDisplayMode,
 } from "@/types/launcher";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
@@ -71,8 +73,68 @@ export default function App() {
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const bgmRef = useRef<HTMLAudioElement | null>(null);
+  const sfxRef = useRef<HTMLAudioElement | null>(null);
+
   const t = getTranslations(settings.language);
   const adminCmsBaseUrl = `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`;
+
+  const applyBgmState = useCallback((volumePct: number, muted: boolean) => {
+    const audio = bgmRef.current;
+    if (!audio) return;
+    const clamped = Math.max(0, Math.min(100, volumePct));
+    audio.volume = clamped / 100;
+    audio.muted = muted || clamped === 0;
+    if (!audio.muted && audio.paused) {
+      void audio.play().catch(() => {});
+    }
+  }, []);
+
+  const playClickSfx = useCallback(() => {
+    try {
+      if (!sfxRef.current) {
+        const sfx = new Audio("/audio/play-sfx.wav");
+        sfx.volume = 0.85;
+        sfxRef.current = sfx;
+      }
+      sfxRef.current.currentTime = 0;
+      void sfxRef.current.play().catch(() => {});
+    } catch {
+      // Ignore audio errors
+    }
+  }, []);
+
+  // Initialize official DFive Launcher background music (35% default volume, looping)
+  useEffect(() => {
+    const audio = new Audio("/audio/bgm.mp3");
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.volume = (DEFAULT_SETTINGS.bgmVolume ?? 35) / 100;
+    audio.muted = Boolean(DEFAULT_SETTINGS.bgmMuted);
+    bgmRef.current = audio;
+
+    const tryPlay = () => {
+      if (!audio.muted && audio.paused) {
+        void audio.play().catch(() => {});
+      }
+    };
+
+    tryPlay();
+    window.addEventListener("pointerdown", tryPlay, { once: true });
+    window.addEventListener("keydown", tryPlay, { once: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", tryPlay);
+      window.removeEventListener("keydown", tryPlay);
+      audio.pause();
+      audio.src = "";
+      bgmRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    applyBgmState(settings.bgmVolume ?? 35, Boolean(settings.bgmMuted));
+  }, [settings.bgmVolume, settings.bgmMuted, applyBgmState]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -93,7 +155,7 @@ export default function App() {
 
         setBootProgress(38);
         setBootStatus("Đang kiểm tra cấu hình & GTA V...");
-        const loaded = await loadSettings();
+        const loaded = { ...DEFAULT_SETTINGS, ...(await loadSettings()) };
         if (!loaded.gtaPath) {
           const detected = await detectGtaPath();
           if (detected.found && detected.path) {
@@ -101,7 +163,10 @@ export default function App() {
             await saveSettings(loaded);
           }
         }
-        if (!cancelled) setSettings(loaded);
+        if (!cancelled) {
+          setSettings(loaded);
+          void applyWindowDisplayMode(loaded.windowMode ?? "fullscreen");
+        }
 
         setBootProgress(62);
         setBootStatus(
@@ -246,6 +311,8 @@ export default function App() {
   const handleSaveSettings = async (next: LauncherSettings) => {
     setSettings(next);
     await saveSettings(next);
+    void applyWindowDisplayMode(next.windowMode ?? "fullscreen");
+    applyBgmState(next.bgmVolume ?? 35, Boolean(next.bgmMuted));
     setActiveTab("home");
     showToast(getTranslations(next.language).settings.savedToast);
   };
@@ -287,6 +354,7 @@ export default function App() {
   };
 
   const handlePlay = async () => {
+    playClickSfx();
     if (cms.maintenanceMode) {
       showToast(
         settings.language === "vi"
@@ -450,8 +518,16 @@ export default function App() {
           language={settings.language}
           settings={settings}
           onSave={(next) => void handleSaveSettings(next)}
+          onLivePreviewAudio={(vol, muted) => applyBgmState(vol, muted)}
+          onLivePreviewWindowMode={(mode: WindowDisplayMode) =>
+            void applyWindowDisplayMode(mode)
+          }
           onClearCache={() => void handleClearCache()}
-          onClose={() => setActiveTab("home")}
+          onClose={() => {
+            applyBgmState(settings.bgmVolume ?? 35, Boolean(settings.bgmMuted));
+            void applyWindowDisplayMode(settings.windowMode ?? "fullscreen");
+            setActiveTab("home");
+          }}
           onToast={showToast}
         />
       )}
