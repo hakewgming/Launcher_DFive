@@ -2,6 +2,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Write;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 const BUILD_SHA: Option<&str> = option_env!("DFIVE_BUILD_SHA");
@@ -12,6 +13,7 @@ pub struct SelfUpdateCheckResult {
     pub update_available: bool,
     pub current_sha: String,
     pub latest_sha: String,
+    pub building_sha: Option<String>,
     pub version: String,
     pub download_url: String,
     pub api_asset_url: String,
@@ -51,6 +53,13 @@ fn short_sha(s: &str) -> String {
     s.trim().chars().take(7).collect()
 }
 
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 #[tauri::command]
 pub async fn check_app_self_update(
     repo: String,
@@ -59,18 +68,27 @@ pub async fn check_app_self_update(
 ) -> Result<SelfUpdateCheckResult, String> {
     let current_full = BUILD_SHA.unwrap_or("dev").to_string();
     let current = short_sha(&current_full);
+    let token = github_token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    let ts = now_unix();
 
     let client = reqwest::Client::builder()
-        .user_agent("DFive-SelfUpdater/1.0")
+        .user_agent("DFive-SelfUpdater/1.1")
+        .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let api_url = format!("https://api.github.com/repos/{repo}/releases/tags/{release_tag}");
-    let mut req = client.get(&api_url).header("Accept", "application/vnd.github+json");
-    if let Some(ref tok) = github_token {
-        if !tok.trim().is_empty() {
-            req = req.header("Authorization", format!("Bearer {}", tok.trim()));
-        }
+    let api_url = format!(
+        "https://api.github.com/repos/{repo}/releases/tags/{release_tag}?t={ts}"
+    );
+    let mut req = client
+        .get(&api_url)
+        .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
+        .header("Pragma", "no-cache");
+    if let Some(ref tok) = token {
+        req = req.header("Authorization", format!("Bearer {tok}"));
     }
 
     let resp = req
@@ -93,27 +111,31 @@ pub async fn check_app_self_update(
         .find(|a| a.name.to_lowercase().ends_with("-setup.exe"))
         .ok_or_else(|| "Không tìm thấy bộ cài *-setup.exe trong Release.".to_string())?;
 
-    // Check build-meta.json if present for exact Git SHA comparison
-    let mut latest_sha = setup_asset.updated_at.clone();
+    let mut latest_sha = short_sha(&setup_asset.updated_at);
     let mut version = release.tag_name.clone();
 
     if let Some(meta_asset) = release.assets.iter().find(|a| a.name == "build-meta.json") {
-        let mut meta_req = if github_token.as_deref().map(|t| !t.trim().is_empty()).unwrap_or(false) {
+        let mut meta_req = if let Some(ref tok) = token {
             client
                 .get(&meta_asset.url)
                 .header("Accept", "application/octet-stream")
-                .header("Authorization", format!("Bearer {}", github_token.as_deref().unwrap_or("").trim()))
+                .header("Authorization", format!("Bearer {tok}"))
         } else {
-            client.get(&meta_asset.browser_download_url)
+            client.get(format!("{}?t={ts}", meta_asset.browser_download_url))
         };
-        meta_req = meta_req.header("User-Agent", "DFive-SelfUpdater/1.0");
+        meta_req = meta_req
+            .header("User-Agent", "DFive-SelfUpdater/1.1")
+            .header("Cache-Control", "no-cache");
 
         if let Ok(meta_resp) = meta_req.send().await {
             if meta_resp.status().is_success() {
-                if let Ok(meta) = meta_resp.json::<BuildMeta>().await {
-                    latest_sha = short_sha(&meta.sha);
-                    if let Some(v) = meta.version {
-                        version = v;
+                if let Ok(raw_text) = meta_resp.text().await {
+                    let clean_json = raw_text.trim_start_matches('\u{feff}').trim();
+                    if let Ok(meta) = serde_json::from_str::<BuildMeta>(clean_json) {
+                        latest_sha = short_sha(&meta.sha);
+                        if let Some(v) = meta.version {
+                            version = v;
+                        }
                     }
                 }
             }
@@ -123,10 +145,38 @@ pub async fn check_app_self_update(
     let update_available =
         current != "dev" && !latest_sha.is_empty() && !current.eq_ignore_ascii_case(&latest_sha);
 
+    let mut building_sha: Option<String> = None;
+    if !update_available && current != "dev" {
+        let commit_url = format!("https://api.github.com/repos/{repo}/commits/main?t={ts}");
+        let mut creq = client
+            .get(&commit_url)
+            .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache");
+        if let Some(ref tok) = token {
+            creq = creq.header("Authorization", format!("Bearer {tok}"));
+        }
+        if let Ok(cresp) = creq.send().await {
+            if cresp.status().is_success() {
+                if let Ok(val) = cresp.json::<serde_json::Value>().await {
+                    if let Some(head_sha) = val.get("sha").and_then(|v| v.as_str()) {
+                        let short_head = short_sha(head_sha);
+                        if !short_head.is_empty()
+                            && !short_head.eq_ignore_ascii_case(&current)
+                            && !short_head.eq_ignore_ascii_case(&latest_sha)
+                        {
+                            building_sha = Some(short_head);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Ok(SelfUpdateCheckResult {
         update_available,
         current_sha: current,
         latest_sha,
+        building_sha,
         version,
         download_url: setup_asset.browser_download_url.clone(),
         api_asset_url: setup_asset.url.clone(),

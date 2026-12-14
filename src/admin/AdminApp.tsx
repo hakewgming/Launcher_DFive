@@ -215,6 +215,7 @@ export default function AdminApp() {
   const [fxSubTab, setFxSubTab] = useState<"console" | "scripts">("console");
   const [scriptSearch, setScriptSearch] = useState("");
   const [scriptBusy, setScriptBusy] = useState<string | null>(null);
+  const [updateCheckSignal, setUpdateCheckSignal] = useState(0);
   const [showSecrets, setShowSecrets] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -507,7 +508,10 @@ export default function AdminApp() {
       <SelfUpdateBanner
         repo="hakewgming/Launcher_DFive"
         releaseTag="v1.0.0-fxserver-admin"
+        githubToken={config.githubToken}
         autoApply={false}
+        checkSignal={updateCheckSignal}
+        onOpenSecurity={() => setTab("security")}
         onToast={showToast}
       />
 
@@ -578,6 +582,16 @@ export default function AdminApp() {
               </span>
             </button>
           </div>
+
+          <button
+            type="button"
+            className="icon-circle-btn"
+            title="Kiểm tra bản cập nhật mới nhất từ Git"
+            onClick={() => setUpdateCheckSignal((n) => n + 1)}
+            aria-label="Check update"
+          >
+            <RefreshCw size={14} />
+          </button>
 
           <button
             type="button"
@@ -1222,7 +1236,7 @@ export default function AdminApp() {
                   </div>
                   <div className="field-group">
                     <div className="field-label-row">
-                      <span>GitHub Token (tránh 403 rate-limit khi tải Recipe)</span>
+                      <span>GitHub Token (tự cập nhật app từ Private Repo & tránh 403 Recipe)</span>
                     </div>
                     <input
                       type={showSecrets ? "text" : "password"}
