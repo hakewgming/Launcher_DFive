@@ -2,6 +2,8 @@ export type Language = "vi" | "en";
 
 export type NavTab = "home" | "updates" | "settings";
 
+export type WindowDisplayMode = "fullscreen" | "windowed";
+
 /** Public Player Launcher settings (no sensitive/admin fields) */
 export interface LauncherSettings {
   gtaPath: string;
@@ -10,6 +12,9 @@ export interface LauncherSettings {
   language: Language;
   discordRpcEnabled: boolean;
   autoUpdateOnPlay: boolean;
+  windowMode?: WindowDisplayMode;
+  bgmVolume?: number;
+  bgmMuted?: boolean;
 }
 
 /** Private Admin FXServer & DFive Admin settings (only inside DFive FXServer Manager app) */

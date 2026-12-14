@@ -18,7 +18,33 @@ export const DEFAULT_SETTINGS: LauncherSettings = {
   language: "vi",
   discordRpcEnabled: true,
   autoUpdateOnPlay: true,
+  windowMode: "fullscreen",
+  bgmVolume: 35,
+  bgmMuted: false,
 };
+
+export async function applyWindowDisplayMode(
+  mode: "fullscreen" | "windowed"
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { getCurrentWindow, LogicalSize } = await import(
+      "@tauri-apps/api/window"
+    );
+    const win = getCurrentWindow();
+    if (mode === "fullscreen") {
+      await win.setFullscreen(false);
+      await win.maximize();
+    } else {
+      await win.setFullscreen(false);
+      await win.unmaximize();
+      await win.setSize(new LogicalSize(1280, 760));
+      await win.center();
+    }
+  } catch {
+    // Ignore if window state call isn't supported
+  }
+}
 
 const WEB_SETTINGS_KEY = "dfive_launcher_settings_v2";
 

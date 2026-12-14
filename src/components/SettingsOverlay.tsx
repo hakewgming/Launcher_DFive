@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   FolderOpen,
+  Monitor,
   Save,
   Search,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from "lucide-react";
@@ -14,12 +17,18 @@ import {
   pickFolderDialog,
   validateGtaPath,
 } from "@/services/tauriBridge";
-import type { Language, LauncherSettings } from "@/types/launcher";
+import type {
+  Language,
+  LauncherSettings,
+  WindowDisplayMode,
+} from "@/types/launcher";
 
 interface SettingsOverlayProps {
   language: Language;
   settings: LauncherSettings;
   onSave: (next: LauncherSettings) => void;
+  onLivePreviewAudio?: (volume: number, muted: boolean) => void;
+  onLivePreviewWindowMode?: (mode: WindowDisplayMode) => void;
   onClearCache: () => void;
   onClose: () => void;
   onToast: (message: string) => void;
@@ -34,6 +43,8 @@ export function SettingsOverlay({
   language,
   settings,
   onSave,
+  onLivePreviewAudio,
+  onLivePreviewWindowMode,
   onClearCache,
   onClose,
   onToast,
@@ -224,6 +235,95 @@ export function SettingsOverlay({
               >
                 <span className="switch-thumb" />
               </button>
+            </div>
+          </div>
+
+          <div className="settings-grid">
+            <div className="toggle-card" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 600 }}>
+                  <Monitor size={15} color="#ffb347" />
+                  {language === "vi" ? "Chế độ màn hình Launcher" : "Launcher Display Mode"}
+                </span>
+              </div>
+              <div className="segmented-control" style={{ width: "100%" }}>
+                <button
+                  type="button"
+                  style={{ flex: 1 }}
+                  className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "fullscreen" ? "active" : ""}`}
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, windowMode: "fullscreen" }));
+                    onLivePreviewWindowMode?.("fullscreen");
+                  }}
+                >
+                  Full Screen Windows
+                </button>
+                <button
+                  type="button"
+                  style={{ flex: 1 }}
+                  className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "windowed" ? "active" : ""}`}
+                  onClick={() => {
+                    setDraft((prev) => ({ ...prev, windowMode: "windowed" }));
+                    onLivePreviewWindowMode?.("windowed");
+                  }}
+                >
+                  Windows
+                </button>
+              </div>
+            </div>
+
+            <div className="toggle-card" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 600 }}>
+                  {draft.bgmMuted ? (
+                    <VolumeX size={15} color="#fca5a5" />
+                  ) : (
+                    <Volume2 size={15} color="#ffb347" />
+                  )}
+                  {language === "vi" ? "Nhạc nền Launcher" : "Launcher Music"}
+                </span>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "#ffb347", minWidth: 36, textAlign: "right" }}>
+                    {draft.bgmMuted ? "0%" : `${draft.bgmVolume ?? 35}%`}
+                  </span>
+                  <button
+                    type="button"
+                    className="glass-btn"
+                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
+                    onClick={() => {
+                      const nextMuted = !draft.bgmMuted;
+                      setDraft((prev) => ({ ...prev, bgmMuted: nextMuted }));
+                      onLivePreviewAudio?.(draft.bgmVolume ?? 35, nextMuted);
+                    }}
+                  >
+                    {draft.bgmMuted
+                      ? language === "vi"
+                        ? "Bật âm"
+                        : "Unmute"
+                      : language === "vi"
+                        ? "Tắt âm"
+                        : "Mute"}
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={draft.bgmMuted ? 0 : (draft.bgmVolume ?? 35)}
+                onChange={(e) => {
+                  const vol = Number(e.target.value);
+                  const muted = vol === 0;
+                  setDraft((prev) => ({
+                    ...prev,
+                    bgmVolume: vol,
+                    bgmMuted: muted,
+                  }));
+                  onLivePreviewAudio?.(vol, muted);
+                }}
+                style={{ width: "100%", accentColor: "#ff7a18", cursor: "pointer" }}
+              />
             </div>
           </div>
 
