@@ -550,6 +550,7 @@ export interface SelfUpdateCheckResult {
   updateAvailable: boolean;
   currentSha: string;
   latestSha: string;
+  buildingSha?: string | null;
   version: string;
   downloadUrl: string;
   apiAssetUrl: string;
