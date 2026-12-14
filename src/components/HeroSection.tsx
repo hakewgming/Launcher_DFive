@@ -14,6 +14,10 @@ interface HeroSectionProps {
   updateProgress: UpdateProgress;
   isLaunching: boolean;
   isClearingCache: boolean;
+  wordmarkLogoUrl?: string;
+  playButtonText?: string;
+  maintenanceMode?: boolean;
+  maintenanceMessage?: string;
   onPlay: () => void;
   onClearCache: () => void;
   onOpenSettings: () => void;
@@ -26,6 +30,10 @@ export function HeroSection({
   updateProgress,
   isLaunching,
   isClearingCache,
+  wordmarkLogoUrl,
+  playButtonText,
+  maintenanceMode = false,
+  maintenanceMessage,
   onPlay,
   onClearCache,
   onOpenSettings,
@@ -76,8 +84,8 @@ export function HeroSection({
       <div>
         {activeItem.category === "server" ? (
           <img
-            src="/brand/dfive-wordmark.png"
-            alt="Dual Fate Roleplay"
+            src={wordmarkLogoUrl || "/brand/dfive-wordmark.png"}
+            alt={titleText}
             className="hero-wordmark-logo"
           />
         ) : (
@@ -88,14 +96,18 @@ export function HeroSection({
         <p className="hero-subtitle-line">{subtitleText}</p>
       </div>
 
-      <p className="hero-description">{descriptionText}</p>
+      <p className="hero-description">
+        {maintenanceMode && maintenanceMessage
+          ? maintenanceMessage
+          : descriptionText}
+      </p>
 
       <div className="hero-actions">
         <button
           type="button"
           className={`play-cta-btn ${isUpdating ? "is-updating" : ""}`}
           onClick={onPlay}
-          disabled={isUpdating || isLaunching}
+          disabled={isUpdating || isLaunching || maintenanceMode}
         >
           {isUpdating && (
             <div
@@ -104,7 +116,9 @@ export function HeroSection({
             />
           )}
           <span className="play-cta-content">
-            {isUpdating ? (
+            {maintenanceMode ? (
+              <span>{language === "vi" ? "ĐANG BẢO TRÌ" : "MAINTENANCE"}</span>
+            ) : isUpdating ? (
               <>
                 <Loader2 size={18} className="spin" />
                 <span>
@@ -119,7 +133,7 @@ export function HeroSection({
             ) : (
               <>
                 <Play size={18} fill="currentColor" />
-                <span>{t.hero.playNow}</span>
+                <span>{playButtonText || t.hero.playNow}</span>
               </>
             )}
           </span>

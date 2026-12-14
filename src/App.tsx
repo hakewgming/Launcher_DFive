@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  HERO_FEED_ITEMS,
-  INITIAL_NOTIFICATIONS,
-  LAUNCHER_CONFIG,
-} from "@/config/launcher.config";
+import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
+import {
+  fetchLiveLauncherCms,
+  loadCachedLauncherCms,
+  type LauncherCmsConfig,
+} from "@/services/launcherCmsClient";
 import {
   bootstrapWorkspace,
   checkAppSelfUpdate,
@@ -37,6 +38,9 @@ import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
 
 export default function App() {
+  const [cms, setCms] = useState<LauncherCmsConfig>(() =>
+    loadCachedLauncherCms()
+  );
   const [bootReady, setBootReady] = useState(false);
   const [bootProgress, setBootProgress] = useState(12);
   const [bootStatus, setBootStatus] = useState("Đang khởi tạo DFive Launcher...");
@@ -44,7 +48,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [activeFeedId, setActiveFeedId] = useState<string>(
-    HERO_FEED_ITEMS[0].id
+    () => loadCachedLauncherCms().feedItems[0]?.id ?? "main-server"
   );
   const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
   const [serverStatus, setServerStatus] = useState<ServerStatus>({
@@ -56,7 +60,7 @@ export default function App() {
     mapname: "Los Santos",
   });
   const [notifications, setNotifications] = useState<NotificationItem[]>(
-    INITIAL_NOTIFICATIONS
+    () => loadCachedLauncherCms().notifications
   );
   const [updateProgress, setUpdateProgress] = useState<UpdateProgress>({
     stage: "idle",
@@ -68,6 +72,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   const t = getTranslations(settings.language);
+  const adminCmsBaseUrl = `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -152,32 +157,59 @@ export default function App() {
     };
   }, []);
 
+  // Sync live Launcher CMS (logos, images, text, news, notifications, server) from DFive Admin
+  useEffect(() => {
+    let active = true;
+    const syncCms = async () => {
+      const live =
+        (await fetchLiveLauncherCms(adminCmsBaseUrl)) ??
+        (adminCmsBaseUrl !== "http://127.0.0.1:40120"
+          ? await fetchLiveLauncherCms("http://127.0.0.1:40120")
+          : null);
+      if (!active || !live) return;
+      setCms((prev) => {
+        if (prev.updatedAt && live.updatedAt && prev.updatedAt === live.updatedAt) {
+          return prev;
+        }
+        setNotifications(live.notifications);
+        return live;
+      });
+    };
+    void syncCms();
+    const timer = window.setInterval(() => void syncCms(), 15000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [adminCmsBaseUrl]);
+
   // Poll real main server status every 10 seconds
   useEffect(() => {
     if (!bootReady) return;
+    const host = cms.serverHost || LAUNCHER_CONFIG.mainServer.host;
+    const port = cms.serverPort || LAUNCHER_CONFIG.mainServer.port;
     const refresh = () => {
-      void fetchServerStatus(
-        LAUNCHER_CONFIG.mainServer.host,
-        LAUNCHER_CONFIG.mainServer.port
-      ).then(setServerStatus);
+      void fetchServerStatus(host, port).then(setServerStatus);
     };
     refresh();
     const timer = window.setInterval(refresh, 10000);
     return () => window.clearInterval(timer);
-  }, [bootReady]);
+  }, [bootReady, cms.serverHost, cms.serverPort]);
 
   // Sync Discord Rich Presence
   useEffect(() => {
     if (!bootReady) return;
     void updateDiscordPresence(
       settings.discordRpcEnabled,
-      LAUNCHER_CONFIG.mainServer.name,
+      cms.serverName || LAUNCHER_CONFIG.mainServer.name,
       serverStatus.online
         ? `${serverStatus.players}/${serverStatus.maxPlayers} online • Launcher`
-        : "DFive Launcher • Ready"
+        : `${cms.brandName || "DFive"} Launcher • Ready`
     );
   }, [
     bootReady,
+    cms.serverName,
+    cms.brandName,
     settings.discordRpcEnabled,
     serverStatus.online,
     serverStatus.players,
@@ -197,9 +229,9 @@ export default function App() {
 
   const activeFeedItem = useMemo(
     () =>
-      HERO_FEED_ITEMS.find((item) => item.id === activeFeedId) ??
-      HERO_FEED_ITEMS[0],
-    [activeFeedId]
+      cms.feedItems.find((item) => item.id === activeFeedId) ??
+      cms.feedItems[0],
+    [activeFeedId, cms.feedItems]
   );
 
   const updaterUrl =
@@ -258,6 +290,14 @@ export default function App() {
   };
 
   const handlePlay = async () => {
+    if (cms.maintenanceMode) {
+      showToast(
+        settings.language === "vi"
+          ? cms.maintenanceMessageVi
+          : cms.maintenanceMessageEn
+      );
+      return;
+    }
     if (!settings.gtaPath.trim()) {
       showToast(t.hero.gtaMissingToast);
       setActiveTab("settings");
@@ -277,14 +317,14 @@ export default function App() {
       setIsLaunching(true);
       void updateDiscordPresence(
         settings.discordRpcEnabled,
-        `Đang chơi ${LAUNCHER_CONFIG.mainServer.name}`,
-        "Dual Fate Roleplay • Direct Connect"
+        `Đang chơi ${cms.serverName || LAUNCHER_CONFIG.mainServer.name}`,
+        "Direct Connect"
       );
       const result = await launchGame({
         gtaPath: settings.gtaPath,
         clientPath: settings.clientPath,
-        serverHost: LAUNCHER_CONFIG.mainServer.host,
-        serverPort: LAUNCHER_CONFIG.mainServer.port,
+        serverHost: cms.serverHost || LAUNCHER_CONFIG.mainServer.host,
+        serverPort: cms.serverPort || LAUNCHER_CONFIG.mainServer.port,
         launchArgs: settings.launchArgs,
       });
       showToast(result);
@@ -304,6 +344,9 @@ export default function App() {
         statusText={bootStatus}
         progress={bootProgress}
         subText={bootSub}
+        iconLogoUrl={cms.iconLogoUrl}
+        wordmarkLogoUrl={cms.wordmarkLogoUrl}
+        splashBackgroundUrl={cms.splashBackgroundUrl}
       />
     );
   }
@@ -312,7 +355,7 @@ export default function App() {
     <main className="launcher-shell">
       {/* Full-bleed crossfading GTA V / Server artworks */}
       <div className="hero-backdrop" aria-hidden="true">
-        {HERO_FEED_ITEMS.map((item) => (
+        {cms.feedItems.map((item) => (
           <img
             key={item.id}
             src={item.artwork}
@@ -341,6 +384,8 @@ export default function App() {
       <LeftRail
         activeTab={activeTab}
         language={settings.language}
+        iconLogoUrl={cms.iconLogoUrl}
+        brandName={cms.brandName}
         onSelectTab={setActiveTab}
       />
 
@@ -363,6 +408,18 @@ export default function App() {
         updateProgress={updateProgress}
         isLaunching={isLaunching}
         isClearingCache={isClearingCache}
+        wordmarkLogoUrl={cms.wordmarkLogoUrl}
+        playButtonText={
+          settings.language === "vi"
+            ? cms.playButtonTextVi
+            : cms.playButtonTextEn
+        }
+        maintenanceMode={cms.maintenanceMode}
+        maintenanceMessage={
+          settings.language === "vi"
+            ? cms.maintenanceMessageVi
+            : cms.maintenanceMessageEn
+        }
         onPlay={() => void handlePlay()}
         onClearCache={() => void handleClearCache()}
         onOpenSettings={() => setActiveTab("settings")}
@@ -371,7 +428,7 @@ export default function App() {
       {/* Right-edge glassmorphic feed cards */}
       <FeedStack
         language={settings.language}
-        items={HERO_FEED_ITEMS}
+        items={cms.feedItems}
         activeId={activeFeedItem.id}
         serverStatus={serverStatus}
         onSelect={setActiveFeedId}
@@ -381,7 +438,7 @@ export default function App() {
       {activeTab === "updates" && (
         <UpdatesOverlay
           language={settings.language}
-          items={HERO_FEED_ITEMS}
+          items={cms.feedItems}
           onClose={() => setActiveTab("home")}
           onSelectPreview={(id) => {
             setActiveFeedId(id);
