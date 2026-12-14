@@ -1,5 +1,6 @@
 mod admin_config;
 mod fxserver;
+mod recipe_deployer;
 mod self_updater;
 mod web_server;
 
@@ -26,12 +27,17 @@ pub fn run() {
             admin_config::complete_admin_setup,
             self_updater::check_app_self_update,
             self_updater::install_app_self_update,
+            recipe_deployer::fetch_popular_recipes,
+            recipe_deployer::fetch_recipe_yaml,
+            recipe_deployer::parse_recipe_yaml,
+            recipe_deployer::generate_deployment_location,
+            recipe_deployer::deploy_recipe,
+            recipe_deployer::use_existing_server_data,
             fxserver::get_fxserver_status,
             fxserver::get_system_metrics,
             fxserver::get_live_players,
             fxserver::install_fxserver_runtime,
             fxserver::import_fxserver_zip,
-            fxserver::install_framework,
             fxserver::import_local_resources,
             fxserver::start_fxserver,
             fxserver::stop_fxserver,

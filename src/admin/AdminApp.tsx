@@ -11,12 +11,12 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
-  GitBranch,
   Globe,
   Loader2,
   Minus,
   Play,
   RefreshCw,
+  Rocket,
   Save,
   Send,
   Server,
@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
+import { RecipeDeployerWizard } from "@/admin/RecipeDeployerWizard";
 import { getTranslations } from "@/i18n/translations";
 import {
   getFxServerStatus,
@@ -34,7 +35,6 @@ import {
   getSystemMetrics,
   importFxServerZip,
   importLocalResources,
-  installFramework,
   installFxServerRuntime,
   isTauriRuntime,
   listServerFiles,
@@ -56,6 +56,7 @@ import type {
   AdminConfig,
   FxInstallProgress,
   FxServerStatusInfo,
+  RecipeDeployResult,
 } from "@/types/launcher";
 
 const DEFAULT_ARTIFACT_7Z =
@@ -63,6 +64,8 @@ const DEFAULT_ARTIFACT_7Z =
 
 const DEFAULT_ADMIN_CONFIG: AdminConfig = {
   fxServerPath: "C:\\Users\\Administrator\\AppData\\Local\\DFive\\DFive.server",
+  activeBasePath: "",
+  onesync: "on",
   serverName: LAUNCHER_CONFIG.mainServer.name,
   serverHost: LAUNCHER_CONFIG.mainServer.host,
   serverPort: LAUNCHER_CONFIG.mainServer.port,
@@ -72,6 +75,7 @@ const DEFAULT_ADMIN_CONFIG: AdminConfig = {
   updaterMode: "github",
   updaterUrl: "",
   gitSourceRepo: "",
+  githubToken: "",
   serverLicenseKey: "",
   mysqlConnectionString: "mysql://root@localhost/dfive?charset=utf8mb4",
   language: "vi",
@@ -79,36 +83,6 @@ const DEFAULT_ADMIN_CONFIG: AdminConfig = {
   adminUsername: "admin",
   adminPasswordHash: "",
 };
-
-const FRAMEWORKS: Array<{
-  id: "qbcore" | "qbx" | "esx";
-  name: string;
-  tag: string;
-  descVi: string;
-  descEn: string;
-}> = [
-  {
-    id: "qbcore",
-    name: "QBCore Framework",
-    tag: "Phổ biến nhất",
-    descVi: "Cài đặt qb-core + oxmysql + cfx-server-data và tạo sẵn server.cfg.",
-    descEn: "Installs qb-core + oxmysql + cfx-server-data with auto server.cfg.",
-  },
-  {
-    id: "qbx",
-    name: "QBX (Qbox)",
-    tag: "Hiệu năng cao",
-    descVi: "Cài đặt qbx_core + ox_lib + oxmysql thế hệ mới siêu tối ưu.",
-    descEn: "Installs next-gen qbx_core + ox_lib + oxmysql optimized stack.",
-  },
-  {
-    id: "esx",
-    name: "ESX Legacy",
-    tag: "Ổn định",
-    descVi: "Cài đặt esx_core + oxmysql và cấu hình sẵn cho Roleplay cổ điển.",
-    descEn: "Installs esx_core + oxmysql preconfigured for classic Roleplay.",
-  },
-];
 
 async function loadAdminConfig(): Promise<AdminConfig> {
   if (isTauriRuntime()) {
@@ -126,7 +100,9 @@ async function saveAdminConfig(config: AdminConfig): Promise<void> {
 }
 
 export default function AdminApp() {
-  const [tab, setTab] = useState<"fxserver" | "files" | "security">("fxserver");
+  const [tab, setTab] = useState<"fxserver" | "deployer" | "files" | "security">(
+    "fxserver"
+  );
   const [config, setConfig] = useState<AdminConfig>(DEFAULT_ADMIN_CONFIG);
   const [status, setStatus] = useState<FxServerStatusInfo>({
     serverDir: DEFAULT_ADMIN_CONFIG.fxServerPath,
@@ -145,7 +121,6 @@ export default function AdminApp() {
   const [playersCount, setPlayersCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<FxInstallProgress | null>(null);
-  const [customRepo, setCustomRepo] = useState("");
   const [logs, setLogs] = useState<string[]>([]);
   const [consoleInput, setConsoleInput] = useState("");
   const [showSecrets, setShowSecrets] = useState(false);
@@ -159,24 +134,28 @@ export default function AdminApp() {
 
   const t = getTranslations(config.language);
   const webDashboardUrl = `http://localhost:${config.webPort || 40120}`;
+  const effectiveDataDir = config.activeBasePath.trim() || config.fxServerPath;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => {
       setToast((prev) => (prev === message ? null : prev));
-    }, 4200);
+    }, 4500);
   }, []);
 
-  const refreshStatus = useCallback(async (dir: string, port = 30120) => {
-    const [info, sys, players] = await Promise.all([
-      getFxServerStatus(dir),
-      getSystemMetrics(),
-      getLivePlayers(port),
-    ]);
-    setStatus(info);
-    setMetrics(sys);
-    setPlayersCount(players.length);
-  }, []);
+  const refreshStatus = useCallback(
+    async (runtimeDir: string, baseDir: string, port = 30120) => {
+      const [info, sys, players] = await Promise.all([
+        getFxServerStatus(runtimeDir, baseDir),
+        getSystemMetrics(),
+        getLivePlayers(port),
+      ]);
+      setStatus(info);
+      setMetrics(sys);
+      setPlayersCount(players.length);
+    },
+    []
+  );
 
   const refreshFilesAndCfg = useCallback(async (dir: string, rel: string) => {
     const [entries, cfg] = await Promise.all([
@@ -191,17 +170,22 @@ export default function AdminApp() {
     void (async () => {
       const loaded = await loadAdminConfig();
       setConfig(loaded);
-      await refreshStatus(loaded.fxServerPath, loaded.serverPort);
-      await refreshFilesAndCfg(loaded.fxServerPath, "");
+      const dataDir = loaded.activeBasePath.trim() || loaded.fxServerPath;
+      await refreshStatus(loaded.fxServerPath, dataDir, loaded.serverPort);
+      await refreshFilesAndCfg(dataDir, "");
     })();
   }, [refreshStatus, refreshFilesAndCfg]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void refreshStatus(config.fxServerPath, config.serverPort);
+      void refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [config.fxServerPath, config.serverPort, refreshStatus]);
+  }, [config.fxServerPath, effectiveDataDir, config.serverPort, refreshStatus]);
 
   useEffect(() => {
     let unlistenLogs: (() => void) | undefined;
@@ -226,8 +210,8 @@ export default function AdminApp() {
     await saveAdminConfig(next);
     showToast(
       next.language === "vi"
-        ? "Đã lưu cấu hình bảo mật DFive FXServer."
-        : "Saved private DFive FXServer security config."
+        ? "Đã lưu cấu hình DFive FXServer."
+        : "Saved DFive FXServer configuration."
     );
   };
 
@@ -240,8 +224,11 @@ export default function AdminApp() {
         config.fxserverArtifactUrl
       );
       showToast(msg);
-      await refreshStatus(config.fxServerPath, config.serverPort);
-      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -263,8 +250,11 @@ export default function AdminApp() {
         setProgress
       );
       showToast(msg);
-      await refreshStatus(config.fxServerPath, config.serverPort);
-      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -273,36 +263,13 @@ export default function AdminApp() {
     }
   };
 
-  const handleOpenDFiveAdminWeb = async () => {
-    await openExternalUrl(webDashboardUrl);
-  };
-
-  const handleInstallFramework = async (
-    framework: "qbcore" | "qbx" | "esx" | "custom"
-  ) => {
-    setBusy(true);
-    try {
-      await saveAdminConfig(config);
-      const msg = await installFramework({
-        serverDir: config.fxServerPath,
-        framework,
-        customRepoUrl: framework === "custom" ? customRepo : undefined,
-        serverName: LAUNCHER_CONFIG.mainServer.name,
-        maxPlayers: LAUNCHER_CONFIG.mainServer.maxPlayers,
-        licenseKey: config.serverLicenseKey,
-        mysqlConnectionString: config.mysqlConnectionString,
-        onProgress: setProgress,
-      });
-      showToast(msg);
-      if (framework === "custom") setCustomRepo("");
-      await refreshStatus(config.fxServerPath);
-      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-      setProgress(null);
-    }
+  const handleRecipeDeployed = async (res: RecipeDeployResult) => {
+    const reloaded = await loadAdminConfig();
+    setConfig(reloaded);
+    setCurrentRelPath("");
+    await refreshStatus(reloaded.fxServerPath, res.basePath, reloaded.serverPort);
+    await refreshFilesAndCfg(res.basePath, "");
+    setTab("fxserver");
   };
 
   const handleImportLocal = async () => {
@@ -310,10 +277,14 @@ export default function AdminApp() {
     if (!picked) return;
     setBusy(true);
     try {
-      const msg = await importLocalResources(picked, config.fxServerPath);
+      const msg = await importLocalResources(picked, effectiveDataDir);
       showToast(msg);
-      await refreshStatus(config.fxServerPath);
-      await refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
+      await refreshFilesAndCfg(effectiveDataDir, currentRelPath);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -327,8 +298,18 @@ export default function AdminApp() {
       const next = { ...config, fxServerPath: picked };
       setConfig(next);
       await saveAdminConfig(next);
-      await refreshStatus(picked);
+      await refreshStatus(picked, next.activeBasePath || picked, next.serverPort);
+    }
+  };
+
+  const handleBrowseBasePath = async () => {
+    const picked = await pickFolderDialog("Chọn thư mục Server Data (*.base)");
+    if (picked) {
+      const next = { ...config, activeBasePath: picked };
+      setConfig(next);
+      await saveAdminConfig(next);
       setCurrentRelPath("");
+      await refreshStatus(next.fxServerPath, picked, next.serverPort);
       await refreshFilesAndCfg(picked, "");
     }
   };
@@ -338,9 +319,20 @@ export default function AdminApp() {
       if (status.running) {
         showToast(await stopFxServer());
       } else {
-        showToast(await startFxServer(config.fxServerPath));
+        showToast(
+          await startFxServer(
+            config.fxServerPath,
+            effectiveDataDir,
+            config.onesync,
+            config.serverPort
+          )
+        );
       }
-      await refreshStatus(config.fxServerPath, config.serverPort);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
@@ -359,9 +351,13 @@ export default function AdminApp() {
 
   const handleSaveCfg = async () => {
     try {
-      const msg = await writeServerCfg(config.fxServerPath, cfgContent);
+      const msg = await writeServerCfg(effectiveDataDir, cfgContent);
       showToast(msg);
-      await refreshStatus(config.fxServerPath, config.serverPort);
+      await refreshStatus(
+        config.fxServerPath,
+        effectiveDataDir,
+        config.serverPort
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     }
@@ -369,7 +365,7 @@ export default function AdminApp() {
 
   const handleOpenFolderEntry = async (rel: string) => {
     setCurrentRelPath(rel);
-    const entries = await listServerFiles(config.fxServerPath, rel);
+    const entries = await listServerFiles(effectiveDataDir, rel);
     setFileEntries(entries);
   };
 
@@ -411,10 +407,10 @@ export default function AdminApp() {
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <strong style={{ fontSize: 16 }}>DFive Admin & FXServer</strong>
-              <span className="feed-badge update">PRIVATE ADMIN</span>
+              <span className="feed-badge update">RECIPE DEPLOYER</span>
             </div>
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              Dual Fate Roleplay • DFive Admin Web ({webDashboardUrl}) & FXServer Runtime
+              Dual Fate Roleplay • DFive Admin Web ({webDashboardUrl})
             </div>
           </div>
         </div>
@@ -429,8 +425,17 @@ export default function AdminApp() {
               className={`segmented-btn ${tab === "fxserver" ? "active" : ""}`}
               onClick={() => setTab("fxserver")}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Server size={14} /> FXServer & Web
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Server size={14} /> FXServer
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${tab === "deployer" ? "active" : ""}`}
+              onClick={() => setTab("deployer")}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <Rocket size={14} /> Cài Recipe (5 bước)
               </span>
             </button>
             <button
@@ -438,11 +443,11 @@ export default function AdminApp() {
               className={`segmented-btn ${tab === "files" ? "active" : ""}`}
               onClick={() => {
                 setTab("files");
-                void refreshFilesAndCfg(config.fxServerPath, currentRelPath);
+                void refreshFilesAndCfg(effectiveDataDir, currentRelPath);
               }}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <FileCode2 size={14} /> File & server.cfg
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <FileCode2 size={14} /> File & .cfg
               </span>
             </button>
             <button
@@ -450,8 +455,8 @@ export default function AdminApp() {
               className={`segmented-btn ${tab === "security" ? "active" : ""}`}
               onClick={() => setTab("security")}
             >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <ShieldCheck size={14} /> Bảo mật & Git
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <ShieldCheck size={14} /> Bảo mật
               </span>
             </button>
           </div>
@@ -495,9 +500,10 @@ export default function AdminApp() {
             <>
               <div className="panel-header">
                 <div>
-                  <h2 className="panel-title">{t.serverManager.title}</h2>
+                  <h2 className="panel-title">Bảng điều khiển FXServer độc lập</h2>
                   <p className="panel-subtitle">
-                    Tải trực tiếp FXServer từ server.7z (hoặc nhập file .7z / .zip có sẵn), cài QBCore / QBX / ESX và quản trị trên Web Dashboard riêng {webDashboardUrl} (không cần tài khoản Cfx.re).
+                    Thư mục đang chạy: <code>{effectiveDataDir}</code> • OneSync:{" "}
+                    <strong>{(config.onesync || "on").toUpperCase()}</strong>
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -525,6 +531,14 @@ export default function AdminApp() {
                   </button>
                   <button
                     type="button"
+                    className="glass-btn"
+                    onClick={() => setTab("deployer")}
+                  >
+                    <Rocket size={14} />
+                    <span>Cài Recipe mới</span>
+                  </button>
+                  <button
+                    type="button"
                     className={`glass-btn ${status.running ? "" : "primary"}`}
                     onClick={() => void handleToggleServer()}
                     disabled={busy || !status.runtimeInstalled}
@@ -540,7 +554,6 @@ export default function AdminApp() {
               </div>
 
               <div className="panel-body">
-                {/* Always-live built-in DFive Admin Web Dashboard Banner (txAdmin-style) */}
                 <div className="txadmin-banner">
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <Globe size={18} color="#86efac" />
@@ -549,14 +562,14 @@ export default function AdminApp() {
                         DFive Admin Web Dashboard đang hoạt động tại {webDashboardUrl}
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                        CPU: {metrics.cpuPercent.toFixed(1)}% • RAM: {metrics.ramUsedMb}/{metrics.ramTotalMb} MB • Online: {playersCount} người chơi • Không cần đăng nhập Cfx.re
+                        CPU: {metrics.cpuPercent.toFixed(1)}% • RAM: {metrics.ramUsedMb}/{metrics.ramTotalMb} MB • Online: {playersCount} người chơi
                       </div>
                     </div>
                   </div>
                   <button
                     type="button"
                     className="glass-btn primary"
-                    onClick={() => void handleOpenDFiveAdminWeb()}
+                    onClick={() => void openExternalUrl(webDashboardUrl)}
                   >
                     <ExternalLink size={14} />
                     <span>Mở Web Dashboard ({config.webPort || 40120})</span>
@@ -599,6 +612,16 @@ export default function AdminApp() {
                       • {t.serverManager.resourcesCount(status.installedResources.length)}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    className="glass-btn"
+                    style={{ height: 32, padding: "0 12px", fontSize: 12 }}
+                    disabled={busy}
+                    onClick={() => void handleImportLocal()}
+                  >
+                    <FolderInput size={13} />
+                    <span>Thêm script từ máy</span>
+                  </button>
                 </div>
 
                 {progress && (
@@ -616,78 +639,16 @@ export default function AdminApp() {
                   </div>
                 )}
 
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <span>{t.serverManager.frameworksTitle}</span>
-                  </div>
-                  <div className="framework-grid">
-                    {FRAMEWORKS.map((fw) => (
-                      <div key={fw.id} className="framework-card">
-                        <div className="framework-card-top">
-                          <strong>{fw.name}</strong>
-                          <span className="feed-badge update">{fw.tag}</span>
-                        </div>
-                        <p className="framework-card-desc">
-                          {config.language === "vi" ? fw.descVi : fw.descEn}
-                        </p>
-                        <button
-                          type="button"
-                          className="glass-btn primary"
-                          style={{ marginTop: "auto", justifyContent: "center" }}
-                          disabled={busy}
-                          onClick={() => void handleInstallFramework(fw.id)}
-                        >
-                          <Download size={14} />
-                          <span>{t.serverManager.installBtn}</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <span>{t.serverManager.customRepoTitle}</span>
-                  </div>
-                  <div className="field-row">
-                    <input
-                      type="text"
-                      className="glass-input"
-                      value={customRepo}
-                      onChange={(e) => setCustomRepo(e.target.value)}
-                      placeholder={t.serverManager.customRepoPlaceholder}
-                    />
-                    <button
-                      type="button"
-                      className="glass-btn"
-                      disabled={busy || !customRepo.trim()}
-                      onClick={() => void handleInstallFramework("custom")}
-                    >
-                      <GitBranch size={14} />
-                      <span>{t.serverManager.installGitBtn}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="glass-btn"
-                      disabled={busy}
-                      onClick={() => void handleImportLocal()}
-                    >
-                      <FolderInput size={14} />
-                      <span>{t.serverManager.importLocalBtn}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="field-group">
+                <div className="field-group" style={{ flex: 1 }}>
                   <div className="field-label-row">
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       <Terminal size={14} /> {t.serverManager.consoleTitle}
                     </span>
                   </div>
-                  <div className="fx-console-box">
+                  <div className="fx-console-box" style={{ height: 260 }}>
                     {logs.length === 0 ? (
                       <span style={{ color: "var(--text-muted)" }}>
-                        [DFive Admin] Nhập server.zip chứa FXServer.exe rồi bấm &quot;Mở Web FX (40120)&quot; để thiết lập & quản lý trên Web Dashboard giống FXServer gốc!
+                        [DFive Admin] Chưa có log — hãy vào tab &quot;Cài Recipe (5 bước)&quot; để cài đặt QBCore / Qbox / ESX đầy đủ script rồi bấm &quot;Chạy FXServer&quot;.
                       </span>
                     ) : (
                       logs.map((line, i) => <div key={i}>{line}</div>)
@@ -721,13 +682,35 @@ export default function AdminApp() {
             </>
           )}
 
+          {tab === "deployer" && (
+            <>
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">
+                    FiveM Recipe Deployer (5 bước chuẩn txAdmin — độc lập hoàn toàn)
+                  </h2>
+                  <p className="panel-subtitle">
+                    Cài đặt đầy đủ toàn bộ script, resource và SQL Database của QBCore (~90 tasks), Qbox (~120 tasks), ESX Legacy, CFX Default hoặc YAML tùy chỉnh.
+                  </p>
+                </div>
+              </div>
+              <div className="panel-body">
+                <RecipeDeployerWizard
+                  config={config}
+                  onDeployed={(res) => void handleRecipeDeployed(res)}
+                  onToast={showToast}
+                />
+              </div>
+            </>
+          )}
+
           {tab === "files" && (
             <>
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">Dashboard Quản lý File & server.cfg</h2>
                   <p className="panel-subtitle">
-                    Duyệt nhanh thư mục FXServer ({config.fxServerPath}) và chỉnh sửa trực tiếp file cấu hình server.cfg.
+                    Đang mở thư mục: <code>{effectiveDataDir}</code>
                   </p>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -735,7 +718,7 @@ export default function AdminApp() {
                     type="button"
                     className="glass-btn"
                     onClick={() =>
-                      void refreshFilesAndCfg(config.fxServerPath, currentRelPath)
+                      void refreshFilesAndCfg(effectiveDataDir, currentRelPath)
                     }
                   >
                     <RefreshCw size={14} />
@@ -772,7 +755,7 @@ export default function AdminApp() {
                     <div className="file-browser-list">
                       {fileEntries.length === 0 ? (
                         <div style={{ padding: 14, color: "var(--text-muted)", fontSize: 12.5 }}>
-                          Thư mục trống. Hãy nhập server.zip hoặc cài một Framework trước.
+                          Thư mục trống. Hãy chạy Cài Recipe (5 bước) trước.
                         </div>
                       ) : (
                         fileEntries.map((entry) => (
@@ -826,10 +809,10 @@ export default function AdminApp() {
               <div className="panel-header">
                 <div>
                   <h2 className="panel-title">
-                    Cấu hình Bảo mật, Server & Git Source (Nội bộ Admin)
+                    Cấu hình Bảo mật, Thư mục *.base & Git Source (Nội bộ Admin)
                   </h2>
                   <p className="panel-subtitle">
-                    Toàn bộ thông tin nhạy cảm (IP/Port, API Auth, License Key, MySQL, Git Source, CDN) chỉ lưu riêng tại app này — hoàn toàn ẩn khỏi DFive Launcher công khai.
+                    Toàn bộ thông tin nhạy cảm chỉ lưu riêng tại app Admin — hoàn toàn ẩn khỏi DFive Launcher công khai.
                   </p>
                 </div>
                 <button
@@ -878,6 +861,54 @@ export default function AdminApp() {
                 <div className="settings-grid">
                   <div className="field-group">
                     <div className="field-label-row">
+                      <span>Thư mục FXServer Runtime (chứa bin/FXServer.exe)</span>
+                    </div>
+                    <div className="field-row">
+                      <input
+                        type="text"
+                        className="glass-input"
+                        value={config.fxServerPath}
+                        onChange={(e) =>
+                          setConfig((p) => ({ ...p, fxServerPath: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="glass-btn"
+                        onClick={() => void handleBrowseFxPath()}
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span>Thư mục Server Data đang chạy (*.base)</span>
+                    </div>
+                    <div className="field-row">
+                      <input
+                        type="text"
+                        className="glass-input"
+                        value={config.activeBasePath}
+                        placeholder="Tự động điền sau khi chạy Recipe Deployer"
+                        onChange={(e) =>
+                          setConfig((p) => ({ ...p, activeBasePath: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="glass-btn"
+                        onClick={() => void handleBrowseBasePath()}
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="settings-grid">
+                  <div className="field-group">
+                    <div className="field-label-row">
                       <span>Cfx License Key (server.cfg)</span>
                     </div>
                     <input
@@ -895,13 +926,32 @@ export default function AdminApp() {
                   </div>
                   <div className="field-group">
                     <div className="field-label-row">
+                      <span>GitHub Token (tránh 403 rate-limit khi tải Recipe)</span>
+                    </div>
+                    <input
+                      type={showSecrets ? "text" : "password"}
+                      className="glass-input"
+                      value={config.githubToken}
+                      placeholder="ghp_..."
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          githubToken: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="settings-grid">
+                  <div className="field-group">
+                    <div className="field-label-row">
                       <span>MySQL Connection String (oxmysql)</span>
                     </div>
                     <input
                       type={showSecrets ? "text" : "password"}
                       className="glass-input"
                       value={config.mysqlConnectionString}
-                      placeholder={t.serverManager.mysqlPlaceholder}
                       onChange={(e) =>
                         setConfig((p) => ({
                           ...p,
@@ -910,45 +960,23 @@ export default function AdminApp() {
                       }
                     />
                   </div>
-                </div>
-
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <span>{t.settings.fxServerPathLabel}</span>
+                  <div className="field-group">
+                    <div className="field-label-row">
+                      <span>Chế độ OneSync (+set onesync)</span>
+                    </div>
+                    <div className="segmented-control">
+                      {["on", "legacy", "off"].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`segmented-btn ${config.onesync === m ? "active" : ""}`}
+                          onClick={() => setConfig((p) => ({ ...p, onesync: m }))}
+                        >
+                          {m.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="field-row">
-                    <input
-                      type="text"
-                      className="glass-input"
-                      value={config.fxServerPath}
-                      onChange={(e) =>
-                        setConfig((p) => ({ ...p, fxServerPath: e.target.value }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="glass-btn"
-                      onClick={() => void handleBrowseFxPath()}
-                    >
-                      <FolderOpen size={14} />
-                      <span>{t.settings.browse}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <span>{t.settings.authApiLabel}</span>
-                  </div>
-                  <input
-                    type={showSecrets ? "text" : "password"}
-                    className="glass-input"
-                    value={config.authApiUrl}
-                    placeholder={t.settings.authApiPlaceholder}
-                    onChange={(e) =>
-                      setConfig((p) => ({ ...p, authApiUrl: e.target.value }))
-                    }
-                  />
                 </div>
 
                 <div className="field-group">
@@ -959,7 +987,6 @@ export default function AdminApp() {
                     type="text"
                     className="glass-input"
                     value={config.fxserverArtifactUrl}
-                    placeholder={DEFAULT_ARTIFACT_7Z}
                     onChange={(e) =>
                       setConfig((p) => ({
                         ...p,
@@ -980,41 +1007,6 @@ export default function AdminApp() {
                     placeholder="https://github.com/your-org/private-server-source"
                     onChange={(e) =>
                       setConfig((p) => ({ ...p, gitSourceRepo: e.target.value }))
-                    }
-                  />
-                </div>
-
-                <div className="field-group">
-                  <div className="field-label-row">
-                    <span>{t.settings.updaterSection}</span>
-                    <div className="segmented-control">
-                      <button
-                        type="button"
-                        className={`segmented-btn ${config.updaterMode === "github" ? "active" : ""}`}
-                        onClick={() =>
-                          setConfig((p) => ({ ...p, updaterMode: "github" }))
-                        }
-                      >
-                        {t.settings.updaterGithub}
-                      </button>
-                      <button
-                        type="button"
-                        className={`segmented-btn ${config.updaterMode === "cdn" ? "active" : ""}`}
-                        onClick={() =>
-                          setConfig((p) => ({ ...p, updaterMode: "cdn" }))
-                        }
-                      >
-                        {t.settings.updaterCdn}
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type={showSecrets ? "text" : "password"}
-                    className="glass-input"
-                    value={config.updaterUrl}
-                    placeholder="https://cdn.dfive.vn/updates/manifest.json"
-                    onChange={(e) =>
-                      setConfig((p) => ({ ...p, updaterUrl: e.target.value }))
                     }
                   />
                 </div>

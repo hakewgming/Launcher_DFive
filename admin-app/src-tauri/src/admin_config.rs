@@ -6,12 +6,19 @@ use std::path::PathBuf;
 pub const DEFAULT_FXSERVER_7Z_URL: &str =
     "https://cfx-downloads.akamaized.net/prod/01a23105-9ad4-74c6-a1bf-97e6515e5948/server.7z";
 
-/// Private Admin, DFive Admin (txAdmin-style), and Security configuration
+/// Private Admin, DFive Admin, Recipe Deployer, and Security configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdminConfig {
+    /// Root DFive server directory containing `bin/FXServer.exe` and `txData/`
     #[serde(default = "default_fxserver_dir")]
     pub fx_server_path: String,
+    /// Active deployed `*.base` folder (or existing server data folder) containing `server.cfg` & `resources/`
+    #[serde(default)]
+    pub active_base_path: String,
+    /// OneSync mode from deployed recipe: "on" | "legacy" | "off"
+    #[serde(default = "default_onesync")]
+    pub onesync: String,
     #[serde(default = "default_server_name")]
     pub server_name: String,
     #[serde(default = "default_server_host")]
@@ -30,6 +37,8 @@ pub struct AdminConfig {
     pub updater_url: String,
     #[serde(default)]
     pub git_source_repo: String,
+    #[serde(default)]
+    pub github_token: String,
     #[serde(default)]
     pub server_license_key: String,
     #[serde(default = "default_mysql_string")]
@@ -51,6 +60,9 @@ fn default_fxserver_dir() -> String {
         .join("DFive.server")
         .to_string_lossy()
         .to_string()
+}
+fn default_onesync() -> String {
+    String::from("on")
 }
 fn default_server_name() -> String {
     String::from("Dual Fate Roleplay • DFive")
@@ -84,6 +96,8 @@ impl Default for AdminConfig {
     fn default() -> Self {
         Self {
             fx_server_path: default_fxserver_dir(),
+            active_base_path: String::new(),
+            onesync: default_onesync(),
             server_name: default_server_name(),
             server_host: default_server_host(),
             server_port: default_server_port(),
@@ -93,12 +107,24 @@ impl Default for AdminConfig {
             updater_mode: default_updater_mode(),
             updater_url: String::new(),
             git_source_repo: String::new(),
+            github_token: String::new(),
             server_license_key: String::new(),
             mysql_connection_string: default_mysql_string(),
             language: default_language(),
             setup_completed: false,
             admin_username: default_admin_user(),
             admin_password_hash: String::new(),
+        }
+    }
+}
+
+impl AdminConfig {
+    /// Returns the active server data directory (`*.base` if set, otherwise `fx_server_path`)
+    pub fn effective_data_dir(&self) -> String {
+        if !self.active_base_path.trim().is_empty() {
+            self.active_base_path.clone()
+        } else {
+            self.fx_server_path.clone()
         }
     }
 }
