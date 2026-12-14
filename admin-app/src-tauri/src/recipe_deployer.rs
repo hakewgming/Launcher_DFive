@@ -1200,6 +1200,47 @@ pub async fn deploy_recipe(
                 Ok(())
             }
 
+            // 13. waste_time (txAdmin built-in throttling pause used by QBCore / Qbox recipes)
+            "waste_time" | "sleep" => {
+                let raw_secs = task
+                    .get("seconds")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_f64().map(|f| f.max(0.0).round() as u64))
+                            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+                    })
+                    .unwrap_or(5);
+                let secs = raw_secs.min(60);
+                emit_progress(
+                    &app,
+                    step_num,
+                    total,
+                    "waste_time",
+                    &format!("[{step_num}/{total}] waste_time ({secs}s — chờ tránh giới hạn GitHub)..."),
+                    "running",
+                );
+                if secs > 0 {
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+                Ok(())
+            }
+
+            // 14. debug_log (optional txAdmin utility action)
+            "debug_log" => {
+                let msg = get_str("message")
+                    .or_else(|| get_str("data"))
+                    .unwrap_or_default();
+                emit_progress(
+                    &app,
+                    step_num,
+                    total,
+                    "debug_log",
+                    &format!("[{step_num}/{total}] {msg}"),
+                    "running",
+                );
+                Ok(())
+            }
+
             other => Err(format!("Action không được hỗ trợ trong recipe: '{other}'")),
         };
 
