@@ -398,10 +398,19 @@ export async function stopFxServer(): Promise<string> {
   return invoke<string>("stop_fxserver");
 }
 
-export async function sendFxServerCommand(command: string): Promise<void> {
-  if (!isTauriRuntime()) return;
+export async function sendFxServerCommand(command: string): Promise<string> {
+  if (!isTauriRuntime()) return "";
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("send_fxserver_command", { command });
+  return invoke<string>("send_fxserver_command", { command });
+}
+
+export async function executeResourceAction(
+  action: "start" | "stop" | "restart" | "refresh",
+  resource: string
+): Promise<string> {
+  if (!isTauriRuntime()) return "";
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("resource_action", { action, resource });
 }
 
 export async function listenFxServerLogs(
