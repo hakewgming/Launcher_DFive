@@ -169,7 +169,34 @@ pub fn load_admin_config() -> Result<AdminConfig, String> {
 
 #[tauri::command]
 pub fn save_admin_config(config: AdminConfig) -> Result<(), String> {
-    write_admin_config_sync(&config)
+    write_admin_config_sync(&config)?;
+
+    // Keep Launcher CMS in sync with VPS IP / Port / Server Name from Admin Settings
+    let mut cms = crate::launcher_cms::read_launcher_cms_sync();
+    if !config.server_host.trim().is_empty() {
+        cms.server_host = config.server_host.trim().to_string();
+    }
+    if config.server_port > 0 {
+        cms.server_port = config.server_port;
+    }
+    if !config.server_name.trim().is_empty() {
+        cms.server_name = config.server_name.trim().to_string();
+    }
+    if let Ok(saved_cms) = crate::launcher_cms::save_launcher_cms_sync(cms) {
+        let tok = config.github_token.trim().to_string();
+        if !tok.is_empty() {
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::launcher_cms::publish_cms_to_github(
+                    &saved_cms,
+                    "hakewgming/Launcher_DFive",
+                    &tok,
+                )
+                .await;
+            });
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]

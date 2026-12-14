@@ -125,6 +125,9 @@ export function loadCachedLauncherCms(): LauncherCmsConfig {
   }
 }
 
+const GITHUB_CMS_RAW_URL =
+  "https://raw.githubusercontent.com/hakewgming/Launcher_DFive/main/public/launcher-cms.json";
+
 export async function fetchLiveLauncherCms(
   adminBaseUrl: string
 ): Promise<LauncherCmsConfig | null> {
@@ -141,16 +144,61 @@ export async function fetchLiveLauncherCms(
     );
     if (!resp.ok) return null;
     const data = (await resp.json()) as Partial<LauncherCmsConfig>;
-    const normalized = normalizeCms(data, base);
-    try {
-      window.localStorage.setItem(CMS_CACHE_KEY, JSON.stringify(normalized));
-    } catch {
-      // ignore storage quota errors
-    }
-    return normalized;
+    return normalizeCms(data, base);
   } catch {
     return null;
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+export async function fetchGithubLauncherCms(): Promise<LauncherCmsConfig | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(`${GITHUB_CMS_RAW_URL}?t=${Date.now()}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as Partial<LauncherCmsConfig>;
+    const hostBase = data.serverHost
+      ? `http://${data.serverHost}:40120`
+      : "http://127.0.0.1:40120";
+    return normalizeCms(data, hostBase);
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetches CMS from GitHub Raw HTTPS (works for all public players on the internet)
+ * and optionally local DFive Admin (for instant local VPS preview), returning the newest one.
+ */
+export async function fetchBestLauncherCms(
+  adminBaseUrl: string
+): Promise<LauncherCmsConfig | null> {
+  const [ghCms, localCms] = await Promise.all([
+    fetchGithubLauncherCms(),
+    fetchLiveLauncherCms(adminBaseUrl),
+  ]);
+
+  let best: LauncherCmsConfig | null = null;
+  if (ghCms && localCms) {
+    best =
+      (localCms.updatedAt ?? 0) >= (ghCms.updatedAt ?? 0) ? localCms : ghCms;
+  } else {
+    best = localCms ?? ghCms;
+  }
+
+  if (best) {
+    try {
+      window.localStorage.setItem(CMS_CACHE_KEY, JSON.stringify(best));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return best;
 }

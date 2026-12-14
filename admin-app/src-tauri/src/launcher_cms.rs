@@ -336,3 +336,163 @@ pub fn read_media_file(filename: &str) -> Option<(Vec<u8>, &'static str)> {
     };
     Some((bytes, mime))
 }
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+async fn github_upsert_file(
+    client: &reqwest::Client,
+    repo: &str,
+    path: &str,
+    content_bytes: &[u8],
+    commit_msg: &str,
+    token: &str,
+) -> Result<(), String> {
+    let url = format!("https://api.github.com/repos/{repo}/contents/{path}");
+
+    // 1. Check if file exists to get current SHA
+    let mut existing_sha: Option<String> = None;
+    if let Ok(resp) = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .header("Authorization", format!("Bearer {token}"))
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(val) = resp.json::<serde_json::Value>().await {
+                existing_sha = val.get("sha").and_then(|v| v.as_str()).map(|s| s.to_string());
+            }
+        }
+    }
+
+    // 2. PUT updated content with [skip ci] so Windows .exe workflow isn't retriggered
+    let mut body = serde_json::json!({
+        "message": commit_msg,
+        "content": encode_base64(content_bytes),
+        "branch": "main",
+    });
+    if let Some(sha) = existing_sha {
+        body["sha"] = serde_json::Value::String(sha);
+    }
+
+    let put_resp = client
+        .put(&url)
+        .header("Accept", "application/vnd.github+json")
+        .header("Authorization", format!("Bearer {token}"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Lỗi kết nối GitHub API khi đẩy {path}: {e}"))?;
+
+    if !put_resp.status().is_success() {
+        let status = put_resp.status();
+        let err_text = put_resp.text().await.unwrap_or_default();
+        return Err(format!(
+            "GitHub API trả về HTTP {status} khi cập nhật {path}: {err_text}"
+        ));
+    }
+    Ok(())
+}
+
+async fn maybe_upload_local_media_to_github(
+    client: &reqwest::Client,
+    repo: &str,
+    token: &str,
+    url: &str,
+) -> Result<String, String> {
+    if let Some(fname) = url.strip_prefix("/api/public/media/") {
+        if let Some((bytes, _mime)) = read_media_file(fname) {
+            let gh_path = format!("public/cms-media/{fname}");
+            github_upsert_file(
+                client,
+                repo,
+                &gh_path,
+                &bytes,
+                &format!("chore(cms): upload media {fname} [skip ci]"),
+                token,
+            )
+            .await?;
+            return Ok(format!(
+                "https://raw.githubusercontent.com/{repo}/main/{gh_path}"
+            ));
+        }
+    }
+    Ok(url.to_string())
+}
+
+/// Publishes `LauncherCmsConfig` (and any locally uploaded `/api/public/media/*` images)
+/// to `public/launcher-cms.json` on GitHub so all Public `DFive Launcher` clients on the
+/// internet immediately receive the latest VPS IP, Port, Logos, Wallpapers, News & Maintenance state.
+pub async fn publish_cms_to_github(
+    cfg: &LauncherCmsConfig,
+    repo: &str,
+    token: &str,
+) -> Result<LauncherCmsConfig, String> {
+    let tok = token.trim();
+    if tok.is_empty() {
+        return Err(
+            "Chưa có GitHub Token! Hãy nhập GitHub Token (quyền repo / Contents: Read & Write) vào tab 'Bảo mật' của DFive FXServer Manager trước."
+                .to_string(),
+        );
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent("DFive-Admin-CMS/1.0")
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut published = cfg.clone();
+    published.updated_at = now_unix();
+
+    // Rewrite & upload any locally uploaded media files so players on the internet load them via HTTPS
+    published.icon_logo_url =
+        maybe_upload_local_media_to_github(&client, repo, tok, &published.icon_logo_url).await?;
+    published.wordmark_logo_url =
+        maybe_upload_local_media_to_github(&client, repo, tok, &published.wordmark_logo_url)
+            .await?;
+    published.splash_background_url =
+        maybe_upload_local_media_to_github(&client, repo, tok, &published.splash_background_url)
+            .await?;
+    for item in &mut published.feed_items {
+        item.artwork =
+            maybe_upload_local_media_to_github(&client, repo, tok, &item.artwork).await?;
+    }
+
+    let json = serde_json::to_string_pretty(&published).map_err(|e| e.to_string())?;
+    github_upsert_file(
+        &client,
+        repo,
+        "public/launcher-cms.json",
+        json.as_bytes(),
+        "chore(cms): update launcher-cms.json from DFive Admin [skip ci]",
+        tok,
+    )
+    .await?;
+
+    // Save the updated config (with HTTPS media URLs) locally too
+    let _ = save_launcher_cms_sync(published.clone());
+    Ok(published)
+}
