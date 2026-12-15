@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from "react";
 import {
+  Eye,
+  EyeOff,
+  Loader2,
   Lock,
   LogIn,
   Mail,
@@ -45,10 +48,18 @@ export function AuthScreen({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isVi = language === "vi";
+  const isRegister = mode === "register";
+
+  const handleSwitchMode = (nextMode: "login" | "register") => {
+    setMode(nextMode);
+    setError(null);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -63,7 +74,7 @@ export function AuthScreen({
       return;
     }
 
-    if (mode === "register") {
+    if (isRegister) {
       if (password.length < 6) {
         setError(
           isVi
@@ -106,30 +117,34 @@ export function AuthScreen({
     }
   };
 
+  const subtitleText = isRegister
+    ? isVi
+      ? "Tạo tài khoản DFive mới để bắt đầu hành trình nhập vai."
+      : "Create a new DFive account to start your roleplay journey."
+    : isVi
+      ? "Đăng nhập tài khoản DFive để kết nối vào máy chủ."
+      : "Sign in with your DFive account to connect to the server.";
+
   return (
-    <main
-      className="launcher-shell"
-      style={{
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-      }}
-    >
+    <main className="launcher-shell auth-aaa-shell">
+      {/* Crisp cinematic night city + supercar artwork */}
       <div className="hero-backdrop" aria-hidden="true">
         <img
           src={backgroundUrl}
           alt=""
-          className="hero-backdrop-img active"
-          style={{ filter: "brightness(0.45) blur(3px)", transform: "scale(1.04)" }}
+          className="hero-backdrop-img active auth-aaa-bg-img"
         />
       </div>
-      <div className="hero-vignette" aria-hidden="true" />
+      {/* Left-to-right cinematic gradient overlay revealing the right side artwork */}
+      <div className="auth-aaa-scrim" aria-hidden="true" />
 
+      {/* Top frameless window drag region */}
       <div
         className="window-drag-region"
         onMouseDown={() => void windowStartDragging()}
       />
 
+      {/* Top-right window controls */}
       <div
         className="top-bar"
         style={{ justifyContent: "flex-end", pointerEvents: "auto" }}
@@ -154,223 +169,208 @@ export function AuthScreen({
         </div>
       </div>
 
-      <section
-        style={{
-          position: "relative",
-          zIndex: 10,
-          width: "100%",
-          maxWidth: 430,
-          borderRadius: 24,
-          padding: "30px 28px 26px",
-          background: "rgba(10, 14, 24, 0.84)",
-          border: "1px solid rgba(255, 255, 255, 0.12)",
-          backdropFilter: "blur(24px)",
-          boxShadow: "0 28px 80px rgba(0, 0, 0, 0.65)",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 10,
-            marginBottom: 22,
-            textAlign: "center",
-          }}
-        >
+      {/* Left Floating AAA Glass Panel */}
+      <section className="auth-aaa-panel" aria-label="DFive Authentication">
+        <header className="auth-aaa-header">
           {wordmarkLogoUrl ? (
             <img
               src={wordmarkLogoUrl}
               alt={brandName}
-              style={{ height: 42, objectFit: "contain" }}
+              className="auth-aaa-wordmark"
             />
           ) : (
             <img
               src={iconLogoUrl}
               alt={brandName}
-              style={{ width: 54, height: 54, borderRadius: 14 }}
+              className="auth-aaa-icon"
             />
           )}
-          <div style={{ fontSize: 13, color: "rgba(226, 232, 240, 0.78)" }}>
-            {isVi
-              ? "Đăng nhập tài khoản DFive để đồng bộ và kết nối vào máy chủ"
-              : "Sign in with your DFive account to connect to the server"}
-          </div>
-        </div>
+          <p className="auth-aaa-subtitle">{subtitleText}</p>
+        </header>
 
-        <div
-          className="segmented-control"
-          style={{ width: "100%", marginBottom: 18 }}
-        >
+        {/* Modern Pill Segmented Switcher */}
+        <div className="auth-aaa-tabs" role="tablist">
+          <div
+            className={`auth-aaa-tab-indicator ${isRegister ? "right" : "left"}`}
+            aria-hidden="true"
+          />
           <button
             type="button"
-            style={{ flex: 1 }}
-            className={`segmented-btn ${mode === "login" ? "active" : ""}`}
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
+            role="tab"
+            aria-selected={!isRegister}
+            className={`auth-aaa-tab-btn ${!isRegister ? "active" : ""}`}
+            onClick={() => handleSwitchMode("login")}
           >
-            {isVi ? "Đăng nhập" : "Login"}
+            {isVi ? "Đăng nhập" : "Sign In"}
           </button>
           <button
             type="button"
-            style={{ flex: 1 }}
-            className={`segmented-btn ${mode === "register" ? "active" : ""}`}
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
+            role="tab"
+            aria-selected={isRegister}
+            className={`auth-aaa-tab-btn ${isRegister ? "active" : ""}`}
+            onClick={() => handleSwitchMode("register")}
           >
-            {isVi ? "Tạo tài khoản" : "Register"}
+            {isVi ? "Tạo tài khoản" : "Sign Up"}
           </button>
         </div>
 
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          style={{ display: "flex", flexDirection: "column", gap: 13 }}
-        >
-          <div className="field-group" style={{ gap: 6 }}>
-            <div className="field-label-row">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <User size={13} color="#ffb347" />
-                {isVi ? "Tên tài khoản" : "Username"}
-              </span>
+        {/* Auth Form */}
+        <form className="auth-aaa-form" onSubmit={(e) => void handleSubmit(e)}>
+          {/* Username */}
+          <div className="auth-aaa-field">
+            <label className="auth-aaa-label" htmlFor="auth-username">
+              {isVi ? "Tên tài khoản" : "Username"}
+            </label>
+            <div className="auth-aaa-input-wrap">
+              <User size={16} className="auth-aaa-input-icon" />
+              <input
+                id="auth-username"
+                type="text"
+                className="auth-aaa-input"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={isVi ? "vd: player_dfive" : "e.g. player_dfive"}
+                autoComplete="username"
+                autoFocus
+              />
             </div>
-            <input
-              type="text"
-              className="glass-input"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder={isVi ? "vd: player_dfive" : "e.g. player_dfive"}
-              autoComplete="username"
-              autoFocus
-            />
           </div>
 
-          {mode === "register" && (
-            <div className="field-group" style={{ gap: 6 }}>
-              <div className="field-label-row">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <Mail size={13} color="#ffb347" />
+          {/* Email (Register only — smooth animated collapse) */}
+          <div
+            className={`auth-aaa-collapsible ${isRegister ? "open" : ""}`}
+            aria-hidden={!isRegister}
+          >
+            <div className="auth-aaa-collapsible-inner">
+              <div className="auth-aaa-field">
+                <label className="auth-aaa-label" htmlFor="auth-email">
                   {isVi ? "Email (không bắt buộc)" : "Email (optional)"}
-                </span>
+                </label>
+                <div className="auth-aaa-input-wrap">
+                  <Mail size={16} className="auth-aaa-input-icon" />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    tabIndex={isRegister ? 0 : -1}
+                    className="auth-aaa-input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    autoComplete="email"
+                  />
+                </div>
               </div>
-              <input
-                type="email"
-                className="glass-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                autoComplete="email"
-              />
             </div>
-          )}
-
-          <div className="field-group" style={{ gap: 6 }}>
-            <div className="field-label-row">
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Lock size={13} color="#ffb347" />
-                {isVi ? "Mật khẩu" : "Password"}
-              </span>
-            </div>
-            <input
-              type="password"
-              className="glass-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              autoComplete={
-                mode === "login" ? "current-password" : "new-password"
-              }
-            />
           </div>
 
-          {mode === "register" && (
-            <div className="field-group" style={{ gap: 6 }}>
-              <div className="field-label-row">
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <Lock size={13} color="#ffb347" />
-                  {isVi ? "Nhập lại mật khẩu" : "Confirm Password"}
-                </span>
-              </div>
+          {/* Password */}
+          <div className="auth-aaa-field">
+            <label className="auth-aaa-label" htmlFor="auth-password">
+              {isVi ? "Mật khẩu" : "Password"}
+            </label>
+            <div className="auth-aaa-input-wrap">
+              <Lock size={16} className="auth-aaa-input-icon" />
               <input
-                type="password"
-                className="glass-input"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                className="auth-aaa-input has-toggle"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                autoComplete="new-password"
+                autoComplete={isRegister ? "new-password" : "current-password"}
               />
+              <button
+                type="button"
+                className="auth-aaa-eye-btn"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
             </div>
-          )}
+          </div>
 
-          {error && (
-            <div
-              style={{
-                padding: "10px 12px",
-                borderRadius: 12,
-                background: "rgba(239, 68, 68, 0.14)",
-                border: "1px solid rgba(239, 68, 68, 0.35)",
-                color: "#fca5a5",
-                fontSize: 12.5,
-                lineHeight: 1.45,
-              }}
-            >
-              {error}
+          {/* Confirm Password (Register only — smooth animated collapse) */}
+          <div
+            className={`auth-aaa-collapsible ${isRegister ? "open" : ""}`}
+            aria-hidden={!isRegister}
+          >
+            <div className="auth-aaa-collapsible-inner">
+              <div className="auth-aaa-field">
+                <label className="auth-aaa-label" htmlFor="auth-confirm-pw">
+                  {isVi ? "Nhập lại mật khẩu" : "Confirm Password"}
+                </label>
+                <div className="auth-aaa-input-wrap">
+                  <Lock size={16} className="auth-aaa-input-icon" />
+                  <input
+                    id="auth-confirm-pw"
+                    type={showConfirmPassword ? "text" : "password"}
+                    tabIndex={isRegister ? 0 : -1}
+                    className="auth-aaa-input has-toggle"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="auth-aaa-eye-btn"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    aria-label={
+                      showConfirmPassword ? "Hide password" : "Show password"
+                    }
+                    tabIndex={-1}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff size={16} />
+                    ) : (
+                      <Eye size={16} />
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
-          )}
+          </div>
+
+          {error && <div className="auth-aaa-error">{error}</div>}
 
           <button
             type="submit"
             disabled={loading}
-            className="glass-btn primary"
-            style={{
-              height: 44,
-              justifyContent: "center",
-              fontWeight: 700,
-              fontSize: 14,
-              marginTop: 4,
-              opacity: loading ? 0.7 : 1,
-            }}
+            className="auth-aaa-cta"
           >
-            {mode === "login" ? <LogIn size={16} /> : <UserPlus size={16} />}
+            {loading ? (
+              <Loader2 size={18} className="spin" />
+            ) : isRegister ? (
+              <UserPlus size={18} />
+            ) : (
+              <LogIn size={18} />
+            )}
             <span>
               {loading
                 ? isVi
                   ? "Đang xác thực..."
                   : "Authenticating..."
-                : mode === "login"
+                : isRegister
                   ? isVi
-                    ? "Đăng nhập vào DFive"
-                    : "Sign In to DFive"
-                  : isVi
                     ? "Tạo tài khoản mới"
-                    : "Create Account"}
+                    : "Create Account"
+                  : isVi
+                    ? "Đăng nhập vào DFive"
+                    : "Sign In to DFive"}
             </span>
           </button>
         </form>
 
-        <div
-          style={{
-            marginTop: 16,
-            paddingTop: 14,
-            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 6,
-            fontSize: 11.5,
-            color: "rgba(148, 163, 184, 0.85)",
-          }}
-        >
-          <ShieldCheck size={14} color="#22c55e" />
+        <footer className="auth-aaa-footer">
+          <ShieldCheck size={14} color="#22c55e" className="auth-aaa-shield" />
           <span>
             {isVi
-              ? "Xác thực bảo mật qua DFive FXServer Manager • Ghi nhớ đăng nhập 30 ngày"
-              : "Secured via DFive FXServer Manager • Auto-remember for 30 days"}
+              ? "Bảo mật qua DFive • Ghi nhớ đăng nhập 30 ngày"
+              : "Secured via DFive • Auto-remember for 30 days"}
           </span>
-        </div>
+        </footer>
       </section>
     </main>
   );
