@@ -556,13 +556,14 @@ body,
 
 .play-cta-btn.is-update-ready {
   background: #ffffff;
-  color: #0b0d13;
-  box-shadow: 0 12px 32px rgba(255, 255, 255, 0.32);
+  color: #111111;
+  box-shadow: 0 12px 32px rgba(255, 255, 255, 0.34);
 }
 
 .play-cta-btn.is-update-ready:hover:not(:disabled) {
-  background: #f1f5f9;
-  box-shadow: 0 16px 38px rgba(255, 255, 255, 0.48);
+  background: #f4f6f9;
+  color: #000000;
+  box-shadow: 0 16px 38px rgba(255, 255, 255, 0.5);
 }
 
 .play-cta-btn.is-updating {
