@@ -2174,11 +2174,18 @@ body,
   height: 100%;
   object-fit: cover;
   object-position: center;
+  opacity: 0;
+  transition: opacity 0.65s ease;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
   transform: translateZ(0);
-  will-change: transform;
+  will-change: transform, opacity;
+}
+
+.hero-backdrop-video.active,
+.hero-backdrop-video.auth-aaa-bg-img {
+  opacity: 1;
 }
 
 .hero-backdrop-video::-webkit-media-controls,
