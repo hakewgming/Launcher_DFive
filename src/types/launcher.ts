@@ -1,6 +1,6 @@
 export type Language = "vi" | "en";
 
-export type NavTab = "home" | "updates" | "anticheat" | "settings";
+export type NavTab = "home" | "updates" | "settings";
 
 export type WindowDisplayMode = "fullscreen" | "windowed";
 

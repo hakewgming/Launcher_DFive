@@ -20,11 +20,26 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tower_http::cors::CorsLayer;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AntiCheatReportItem {
+    id: u64,
+    timestamp: u64,
+    username: String,
+    ip: String,
+    level: String,
+    category: String,
+    message: String,
+}
 
 #[derive(Clone)]
 struct WebAppState {
     fx: FxServerState,
+    ac_reports: Arc<Mutex<Vec<AntiCheatReportItem>>>,
 }
 
 #[derive(Deserialize)]
@@ -627,6 +642,121 @@ async fn api_admin_require_launcher(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AntiCheatReportBody {
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    level: String,
+    #[serde(default)]
+    category: String,
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AntiCheatKickIpBody {
+    ip: String,
+}
+
+async fn api_public_anticheat_report(
+    State(st): State<WebAppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<AntiCheatReportBody>,
+) -> Json<ApiMsg> {
+    let ip = extract_client_ip(addr, &headers);
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let username = if body.username.trim().is_empty() {
+        "unknown".to_string()
+    } else {
+        body.username.trim().chars().take(64).collect()
+    };
+    let level = if body.level.trim().is_empty() {
+        "ALERT".to_string()
+    } else {
+        body.level.trim().to_uppercase().chars().take(16).collect()
+    };
+    let category = if body.category.trim().is_empty() {
+        "SYSTEM".to_string()
+    } else {
+        body.category.trim().to_uppercase().chars().take(24).collect()
+    };
+    let message: String = body.message.trim().chars().take(400).collect();
+
+    if let Ok(mut list) = st.ac_reports.lock() {
+        let next_id = list.last().map(|x| x.id + 1).unwrap_or(1);
+        list.push(AntiCheatReportItem {
+            id: next_id,
+            timestamp: ts,
+            username: username.clone(),
+            ip: ip.clone(),
+            level: level.clone(),
+            category: category.clone(),
+            message: message.clone(),
+        });
+        if list.len() > 500 {
+            let drain = list.len() - 500;
+            list.drain(0..drain);
+        }
+    }
+
+    if let Ok(mut logs) = st.fx.logs.lock() {
+        logs.push(format!(
+            "[ERR] [DFive Anti-Cheat] [{level}][{category}] user={username} ip={ip}: {message}"
+        ));
+    }
+
+    Json(ApiMsg {
+        ok: true,
+        message: "Đã ghi nhận báo cáo Anti-Cheat.".to_string(),
+    })
+}
+
+async fn api_admin_anticheat_logs(State(st): State<WebAppState>) -> Json<serde_json::Value> {
+    let items = st
+        .ac_reports
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    Json(serde_json::json!({
+        "ok": true,
+        "logs": items,
+    }))
+}
+
+async fn api_admin_anticheat_clear(State(st): State<WebAppState>) -> Json<ApiMsg> {
+    if let Ok(mut g) = st.ac_reports.lock() {
+        g.clear();
+    }
+    Json(ApiMsg {
+        ok: true,
+        message: "Đã xóa sạch nhật ký DFive Anti-Cheat.".to_string(),
+    })
+}
+
+async fn api_admin_anticheat_kick_ip(
+    State(st): State<WebAppState>,
+    Json(body): Json<AntiCheatKickIpBody>,
+) -> Json<ApiMsg> {
+    let ip = body.ip.trim().to_string();
+    if ip.is_empty() {
+        return Json(ApiMsg {
+            ok: false,
+            message: "IP không hợp lệ.".to_string(),
+        });
+    }
+    st.fx.bridge_revoke_ip(&ip).await;
+    Json(ApiMsg {
+        ok: true,
+        message: format!("Đã thu hồi quyền & ngắt kết nối IP {ip} khỏi FXServer."),
+    })
+}
+
 /// Security guard: blocks all external IPs from accessing DFive Admin control routes.
 /// Only `127.0.0.1` / `::1` (local VPS) may control FXServer, console, CFG, or edit CMS.
 async fn localhost_only_guard(
@@ -647,7 +777,10 @@ async fn localhost_only_guard(
 /// Spawns the built-in DFive Admin (txAdmin-style) Web Dashboard on http://0.0.0.0:40120
 /// with strict localhost-only protection on Admin routes and public read-only CMS + Auth Relay endpoints.
 pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
-    let state = WebAppState { fx: fx_state };
+    let state = WebAppState {
+        fx: fx_state,
+        ac_reports: Arc::new(Mutex::new(Vec::new())),
+    };
     tauri::async_runtime::spawn(async move {
         let public_routes = Router::new()
             .route(
@@ -666,6 +799,10 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route(
                 "/api/public/auth/play-ticket",
                 post(api_public_auth_play_ticket),
+            )
+            .route(
+                "/api/public/anticheat/report",
+                post(api_public_anticheat_report),
             );
 
         let admin_routes = Router::new()
@@ -702,6 +839,15 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route(
                 "/api/admin/accounts/require-launcher",
                 post(api_admin_require_launcher),
+            )
+            .route("/api/admin/anticheat/logs", get(api_admin_anticheat_logs))
+            .route(
+                "/api/admin/anticheat/clear",
+                post(api_admin_anticheat_clear),
+            )
+            .route(
+                "/api/admin/anticheat/kick-ip",
+                post(api_admin_anticheat_kick_ip),
             )
             .layer(middleware::from_fn(localhost_only_guard));
 
@@ -1128,6 +1274,13 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
     </span>
     <span class="nav-pill" id="navAccounts">SQL</span>
   </button>
+  <button class="nav-btn" data-tab="anticheat" onclick="showTab('anticheat',this)">
+    <span class="nav-btn-left">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span>Anti-Cheat</span>
+    </span>
+    <span class="nav-pill" id="navAc" style="background:rgba(34,197,94,.18);color:#86efac">0</span>
+  </button>
 
   <div class="side-footer">
     <div class="side-status-row">
@@ -1496,6 +1649,50 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
       </div>
     </div>
   </section>
+
+  <!-- ANTI-CHEAT TAB -->
+  <section id="tab-anticheat" class="hidden">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">DFive Anti-Cheat &amp; Giám sát Vi phạm (Admin Only)</div>
+          <div class="card-sub">Launcher người chơi tự chạy quét &amp; Watchdog ngầm (không hiển thị giao diện hay nút tắt trên máy người chơi) và gửi báo cáo vi phạm trực tiếp về đây.</div>
+        </div>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="acLevelFilter" class="inp" style="width:140px" onchange="renderAcLogs()">
+            <option value="ALL">Tất cả mức độ</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="ALERT">ALERT</option>
+            <option value="WARN">WARN</option>
+            <option value="INFO">INFO</option>
+          </select>
+          <input id="acSearch" class="inp" placeholder="Tìm user, IP, nội dung..." style="width:210px" oninput="renderAcLogs()" />
+          <button class="btn sm" onclick="loadAcLogs()">Làm mới</button>
+          <button class="btn sm" onclick="copyAcJson()">Sao chép JSON</button>
+          <button class="btn sm danger" onclick="clearAcLogs()">Xóa log</button>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:13px">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px">
+              <th style="padding:10px 8px">Thời gian</th>
+              <th style="padding:10px 8px">Mức độ</th>
+              <th style="padding:10px 8px">Danh mục</th>
+              <th style="padding:10px 8px">Tài khoản</th>
+              <th style="padding:10px 8px">IP</th>
+              <th style="padding:10px 8px">Chi tiết phát hiện</th>
+              <th style="padding:10px 8px;text-align:right">Xử lý</th>
+            </tr>
+          </thead>
+          <tbody id="acTableBody">
+            <tr><td colspan="7" style="padding:28px;text-align:center;color:var(--muted)">Chưa có cảnh báo Anti-Cheat nào từ người chơi.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -1503,6 +1700,7 @@ let _lastResources = [];
 let _serverRunning = false;
 let _resFilter = 'all';
 let _cmsData = null;
+let _acLogs = [];
 const _cpuHist = Array(20).fill(0);
 const _ramHist = Array(20).fill(0);
 
@@ -1520,6 +1718,88 @@ function showTab(id,el){
   if(id==='console') refreshLogs();
   if(id==='cms') loadCms();
   if(id==='accounts') loadAccounts();
+  if(id==='anticheat') loadAcLogs();
+}
+async function loadAcLogs(){
+  try{
+    const r = await fetch('/api/admin/anticheat/logs').then(x=>x.json());
+    _acLogs = Array.isArray(r.logs) ? r.logs.slice().reverse() : [];
+    const pill = document.getElementById('navAc');
+    if(pill){
+      pill.textContent = String(_acLogs.length);
+      if(_acLogs.length > 0){
+        pill.style.background = 'rgba(239,68,68,.22)';
+        pill.style.color = '#fca5a5';
+      } else {
+        pill.style.background = 'rgba(34,197,94,.18)';
+        pill.style.color = '#86efac';
+      }
+    }
+    renderAcLogs();
+  }catch(e){
+    toast('Lỗi tải nhật ký Anti-Cheat: ' + e, true);
+  }
+}
+function renderAcLogs(){
+  const tbody = document.getElementById('acTableBody');
+  if(!tbody) return;
+  const lvl = (document.getElementById('acLevelFilter')?.value || 'ALL').toUpperCase();
+  const q = (document.getElementById('acSearch')?.value || '').trim().toLowerCase();
+  const list = _acLogs.filter(it => {
+    if(lvl !== 'ALL' && String(it.level || '').toUpperCase() !== lvl) return false;
+    if(q){
+      const hay = `${it.username} ${it.ip} ${it.category} ${it.message}`.toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if(!list.length){
+    tbody.innerHTML = '<tr><td colspan="7" style="padding:28px;text-align:center;color:var(--muted)">Không có cảnh báo Anti-Cheat nào phù hợp.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(it => {
+    const lv = String(it.level || 'ALERT').toUpperCase();
+    const lvStyle = lv === 'CRITICAL'
+      ? 'background:rgba(239,68,68,.2);color:#fca5a5;border:1px solid rgba(239,68,68,.4)'
+      : lv === 'ALERT'
+        ? 'background:rgba(249,115,22,.2);color:#fdba74;border:1px solid rgba(249,115,22,.4)'
+        : lv === 'WARN'
+          ? 'background:rgba(234,179,8,.18);color:#fde047;border:1px solid rgba(234,179,8,.35)'
+          : 'background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.35)';
+    return `<tr style="border-bottom:1px solid var(--border)">
+      <td style="padding:10px 8px;color:var(--muted);font-size:12px;white-space:nowrap">${fmtTs(it.timestamp)}</td>
+      <td style="padding:10px 8px"><span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;${lvStyle}">${esc(lv)}</span></td>
+      <td style="padding:10px 8px;font-family:Consolas,monospace;font-size:12px;color:#cbd5e1">${esc(it.category || 'SYSTEM')}</td>
+      <td style="padding:10px 8px;font-weight:700;color:#fff">${esc(it.username || 'unknown')}</td>
+      <td style="padding:10px 8px;font-family:Consolas,monospace;font-size:12px;color:#cbd5e1">${esc(it.ip || '—')}</td>
+      <td style="padding:10px 8px;color:#f1f5f9">${esc(it.message || '')}</td>
+      <td style="padding:10px 8px;text-align:right">
+        <button class="btn sm danger" onclick="kickAcIp('${esc(it.ip || '')}')">Kick / Thu hồi IP</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+async function copyAcJson(){
+  try{
+    await navigator.clipboard.writeText(JSON.stringify(_acLogs, null, 2));
+    toast('Đã sao chép nhật ký Anti-Cheat (JSON)!');
+  }catch(e){ toast('Không thể sao chép: ' + e, true); }
+}
+async function clearAcLogs(){
+  if(!confirm('Xóa toàn bộ nhật ký cảnh báo Anti-Cheat?')) return;
+  const r = await fetch('/api/admin/anticheat/clear', { method:'POST' }).then(x=>x.json());
+  toast(r.message || 'Đã xóa log', !r.ok);
+  loadAcLogs();
+}
+async function kickAcIp(ip){
+  if(!ip) return;
+  if(!confirm('Thu hồi quyền kết nối & kick IP ' + ip + ' khỏi FXServer?')) return;
+  const r = await fetch('/api/admin/anticheat/kick-ip', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ ip })
+  }).then(x=>x.json());
+  toast(r.message || 'Đã xử lý', !r.ok);
 }
 function fmtTs(ts){
   if(!ts) return '—';
