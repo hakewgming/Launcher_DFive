@@ -658,7 +658,6 @@ export default function App() {
         serverStatus={serverStatus}
         updateProgress={updateProgress}
         isLaunching={isLaunching}
-        isClearingCache={isClearingCache}
         hasUpdateAvailable={Boolean(pendingAppUpdate)}
         isCheckingUpdate={isCheckingUpdate}
         wordmarkLogoUrl={cms.wordmarkLogoUrl}
@@ -676,7 +675,6 @@ export default function App() {
         onPlay={() => void handlePlay()}
         onUpdateNow={() => void handleApplyManualUpdate()}
         onManualCheckUpdate={() => void handleManualCheckUpdate()}
-        onClearCache={() => void handleClearCache()}
         onOpenSettings={() => setActiveTab("settings")}
       />
 
@@ -708,6 +706,7 @@ export default function App() {
           language={settings.language}
           settings={settings}
           authUser={authUser}
+          isClearingCache={isClearingCache}
           onChangePassword={handleChangePassword}
           onLogout={() => void handleLogout()}
           onSave={(next) => void handleSaveSettings(next)}
