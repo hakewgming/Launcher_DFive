@@ -636,16 +636,22 @@ export default function App() {
 
   return (
     <main className="launcher-shell">
-      {/* Full-bleed crossfading GTA V / Server artworks */}
+      {/* Full-bleed seamless looping video background (no controls, muted so Launcher BGM plays cleanly) */}
       <div className="hero-backdrop" aria-hidden="true">
-        {cms.feedItems.map((item) => (
-          <img
-            key={item.id}
-            src={item.artwork}
-            alt=""
-            className={`hero-backdrop-img ${item.id === activeFeedItem.id ? "active" : ""}`}
-          />
-        ))}
+        <video
+          className="hero-backdrop-video"
+          src="/video/launcher-bg.mp4"
+          poster={activeFeedItem?.artwork || cms.splashBackgroundUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          disableRemotePlayback
+          tabIndex={-1}
+        />
       </div>
       <div className="hero-vignette" aria-hidden="true" />
 
