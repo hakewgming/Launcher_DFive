@@ -28,7 +28,6 @@ import {
   listenAntiCheatViolations,
   loadSettings,
   runAntiCheatScan,
-  runAutoUpdate,
   saveSettings,
   startAntiCheatWatchdog,
   updateDiscordPresence,
@@ -46,11 +45,16 @@ import { AuthScreen } from "@/components/AuthScreen";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
-import { SelfUpdateBanner } from "@/components/SelfUpdateBanner";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
 import { StartupSplash } from "@/components/StartupSplash";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
+
+interface PendingAppUpdate {
+  latestSha: string;
+  downloadUrl: string;
+  apiAssetUrl: string;
+}
 
 export default function App() {
   const [cms, setCms] = useState<LauncherCmsConfig>(() =>
@@ -59,7 +63,7 @@ export default function App() {
   const [bootReady, setBootReady] = useState(false);
   const [bootProgress, setBootProgress] = useState(12);
   const [bootStatus, setBootStatus] = useState("Đang khởi tạo DFive Launcher...");
-  const [bootSub, setBootSub] = useState("Dual Fate Roleplay • v1.0.0");
+  const [bootSub] = useState("Dual Fate Roleplay • v1.0.0");
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [activeFeedId, setActiveFeedId] = useState<string>(
@@ -82,6 +86,9 @@ export default function App() {
     progress: 0,
     message: "",
   });
+  const [pendingAppUpdate, setPendingAppUpdate] =
+    useState<PendingAppUpdate | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isLaunching, setIsLaunching] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -193,17 +200,17 @@ export default function App() {
     }, 4200);
   }, []);
 
-  // Startup Splash Sequence: init workspace -> load settings/GTA5 -> check Git launcher update -> enter launcher
+  // Startup Splash Sequence: init workspace -> load settings/GTA5 -> enter launcher (NO auto update check)
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
       try {
-        setBootProgress(18);
+        setBootProgress(25);
         setBootStatus("Đang khởi tạo hệ thống DFive...");
         await bootstrapWorkspace();
 
-        setBootProgress(38);
+        setBootProgress(65);
         setBootStatus("Đang kiểm tra cấu hình & GTA V...");
         const loaded = { ...DEFAULT_SETTINGS, ...(await loadSettings()) };
         if (!loaded.gtaPath) {
@@ -218,48 +225,14 @@ export default function App() {
           void applyWindowDisplayMode(loaded.windowMode ?? "fullscreen");
         }
 
-        setBootProgress(62);
-        setBootStatus(
-          loaded.language === "en"
-            ? "Checking for Launcher updates from Git..."
-            : "Đang kiểm tra cập nhật DFive Launcher..."
-        );
-
-        try {
-          const upd = await checkAppSelfUpdate(
-            "hakewgming/Launcher_DFive",
-            "v1.0.0-latest"
-          );
-
-          if (!cancelled && upd?.updateAvailable) {
-            setBootStatus(
-              `Tìm thấy bản cập nhật mới (#${upd.latestSha}) — Đang tải...`
-            );
-            setBootSub("Tự động cập nhật trực tiếp, không cần gỡ bản cũ");
-            await installAppSelfUpdate(
-              upd.downloadUrl,
-              upd.apiAssetUrl,
-              (p) => {
-                if (!cancelled) {
-                  setBootProgress(p.progress);
-                  setBootStatus(p.message);
-                }
-              }
-            );
-            return;
-          }
-        } catch {
-          // Offline or no update access — proceed smoothly into launcher
-        }
-
         if (!cancelled) {
           setBootProgress(100);
           setBootStatus(
             loaded.language === "en"
-              ? "DFive Launcher is up to date!"
-              : "DFive Launcher đã ở phiên bản mới nhất!"
+              ? "DFive Launcher is ready!"
+              : "DFive Launcher đã sẵn sàng!"
           );
-          await new Promise((r) => window.setTimeout(r, 420));
+          await new Promise((r) => window.setTimeout(r, 320));
           if (!cancelled) setBootReady(true);
         }
       } catch {
@@ -376,11 +349,6 @@ export default function App() {
     [activeFeedId, cms.feedItems]
   );
 
-  const updaterUrl =
-    LAUNCHER_CONFIG.updater.defaultMode === "cdn"
-      ? LAUNCHER_CONFIG.updater.cdnManifestUrl
-      : LAUNCHER_CONFIG.updater.githubReleasesUrl;
-
   const handleToggleLanguage = async () => {
     const nextLang = settings.language === "vi" ? "en" : "vi";
     const next = { ...settings, language: nextLang as "vi" | "en" };
@@ -414,16 +382,78 @@ export default function App() {
     }
   };
 
-  const handleCheckUpdateOnly = async () => {
+  const handleManualCheckUpdate = async () => {
     setActiveTab("home");
+    if (isCheckingUpdate) return;
+    setIsCheckingUpdate(true);
     try {
-      const msg = await runAutoUpdate(
-        LAUNCHER_CONFIG.updater.defaultMode,
-        updaterUrl,
-        settings.clientPath,
-        setUpdateProgress
+      const upd = await checkAppSelfUpdate(
+        "hakewgming/Launcher_DFive",
+        "v1.0.0-latest"
       );
-      showToast(msg);
+      if (upd?.updateAvailable) {
+        setPendingAppUpdate({
+          latestSha: upd.latestSha,
+          downloadUrl: upd.downloadUrl,
+          apiAssetUrl: upd.apiAssetUrl,
+        });
+        showToast(
+          settings.language === "vi"
+            ? `Đã tìm thấy bản cập nhật mới (#${upd.latestSha})! Bấm nút "CẬP NHẬT" để cài đặt.`
+            : `New update found (#${upd.latestSha})! Click "UPDATE" to install.`
+        );
+      } else {
+        setPendingAppUpdate(null);
+        showToast(
+          settings.language === "vi"
+            ? "DFive Launcher đã ở phiên bản mới nhất!"
+            : "DFive Launcher is already up to date!"
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyManualUpdate = async () => {
+    playClickSfx();
+    if (!pendingAppUpdate) return;
+    try {
+      setUpdateProgress({
+        stage: "downloading",
+        progress: 5,
+        message:
+          settings.language === "vi"
+            ? `Đang tải bản cập nhật #${pendingAppUpdate.latestSha}...`
+            : `Downloading update #${pendingAppUpdate.latestSha}...`,
+      });
+      await installAppSelfUpdate(
+        pendingAppUpdate.downloadUrl,
+        pendingAppUpdate.apiAssetUrl,
+        (p) => {
+          setUpdateProgress({
+            stage: p.progress >= 100 ? "verifying" : "downloading",
+            progress: p.progress,
+            message: p.message,
+          });
+        }
+      );
+      setUpdateProgress({
+        stage: "verifying",
+        progress: 100,
+        message:
+          settings.language === "vi"
+            ? "Cập nhật hoàn tất!"
+            : "Update complete!",
+      });
+      setPendingAppUpdate(null);
+      showToast(
+        settings.language === "vi"
+          ? "Đã cài đặt cập nhật xong! Bấm CHƠI NGAY để vào game."
+          : "Update installed! Click PLAY NOW to enter the game."
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -482,15 +512,6 @@ export default function App() {
     }
 
     try {
-      if (settings.autoUpdateOnPlay) {
-        await runAutoUpdate(
-          LAUNCHER_CONFIG.updater.defaultMode,
-          updaterUrl,
-          settings.clientPath,
-          setUpdateProgress
-        );
-      }
-
       setIsLaunching(true);
       const acScan = await runAntiCheatScan(
         settings.gtaPath,
@@ -608,14 +629,6 @@ export default function App() {
         onMouseDown={() => void windowStartDragging()}
       />
 
-      {/* Periodic background check for new Git updates while launcher stays open */}
-      <SelfUpdateBanner
-        repo="hakewgming/Launcher_DFive"
-        releaseTag="v1.0.0-latest"
-        autoApply={true}
-        onToast={showToast}
-      />
-
       {/* Left vertical floating pill (Player-only navigation) */}
       <LeftRail
         activeTab={activeTab}
@@ -646,6 +659,8 @@ export default function App() {
         updateProgress={updateProgress}
         isLaunching={isLaunching}
         isClearingCache={isClearingCache}
+        hasUpdateAvailable={Boolean(pendingAppUpdate)}
+        isCheckingUpdate={isCheckingUpdate}
         wordmarkLogoUrl={cms.wordmarkLogoUrl}
         playButtonText={
           settings.language === "vi"
@@ -659,6 +674,8 @@ export default function App() {
             : cms.maintenanceMessageEn
         }
         onPlay={() => void handlePlay()}
+        onUpdateNow={() => void handleApplyManualUpdate()}
+        onManualCheckUpdate={() => void handleManualCheckUpdate()}
         onClearCache={() => void handleClearCache()}
         onOpenSettings={() => setActiveTab("settings")}
       />
@@ -682,7 +699,7 @@ export default function App() {
             setActiveFeedId(id);
             setActiveTab("home");
           }}
-          onTriggerUpdateCheck={() => void handleCheckUpdateOnly()}
+          onTriggerUpdateCheck={() => void handleManualCheckUpdate()}
         />
       )}
 

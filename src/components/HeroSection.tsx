@@ -1,4 +1,13 @@
-import { Loader2, Play, Settings2, Trash2, Users, Zap } from "lucide-react";
+import {
+  Download,
+  Loader2,
+  Play,
+  RefreshCw,
+  Settings2,
+  Trash2,
+  Users,
+  Zap,
+} from "lucide-react";
 import type {
   HeroFeedItem,
   Language,
@@ -14,11 +23,15 @@ interface HeroSectionProps {
   updateProgress: UpdateProgress;
   isLaunching: boolean;
   isClearingCache: boolean;
+  hasUpdateAvailable: boolean;
+  isCheckingUpdate: boolean;
   wordmarkLogoUrl?: string;
   playButtonText?: string;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   onPlay: () => void;
+  onUpdateNow: () => void;
+  onManualCheckUpdate: () => void;
   onClearCache: () => void;
   onOpenSettings: () => void;
 }
@@ -30,11 +43,15 @@ export function HeroSection({
   updateProgress,
   isLaunching,
   isClearingCache,
+  hasUpdateAvailable,
+  isCheckingUpdate,
   wordmarkLogoUrl,
   playButtonText,
   maintenanceMode = false,
   maintenanceMessage,
   onPlay,
+  onUpdateNow,
+  onManualCheckUpdate,
   onClearCache,
   onOpenSettings,
 }: HeroSectionProps) {
@@ -105,9 +122,15 @@ export function HeroSection({
       <div className="hero-actions">
         <button
           type="button"
-          className={`play-cta-btn ${isUpdating ? "is-updating" : ""}`}
-          onClick={onPlay}
-          disabled={isUpdating || isLaunching || maintenanceMode}
+          className={`play-cta-btn ${
+            isUpdating
+              ? "is-updating"
+              : hasUpdateAvailable
+                ? "is-update-ready"
+                : ""
+          }`}
+          onClick={hasUpdateAvailable ? onUpdateNow : onPlay}
+          disabled={isUpdating || isLaunching || (maintenanceMode && !hasUpdateAvailable)}
         >
           {isUpdating && (
             <div
@@ -116,15 +139,21 @@ export function HeroSection({
             />
           )}
           <span className="play-cta-content">
-            {maintenanceMode ? (
-              <span>{language === "vi" ? "ĐANG BẢO TRÌ" : "MAINTENANCE"}</span>
-            ) : isUpdating ? (
+            {isUpdating ? (
               <>
                 <Loader2 size={18} className="spin" />
                 <span>
-                  {t.hero.updating} {Math.round(updateProgress.progress)}%
+                  {language === "vi" ? "ĐANG CẬP NHẬT" : "UPDATING"}{" "}
+                  {Math.round(updateProgress.progress)}%
                 </span>
               </>
+            ) : hasUpdateAvailable ? (
+              <>
+                <Download size={18} strokeWidth={2.5} />
+                <span>{language === "vi" ? "CẬP NHẬT" : "UPDATE"}</span>
+              </>
+            ) : maintenanceMode ? (
+              <span>{language === "vi" ? "ĐANG BẢO TRÌ" : "MAINTENANCE"}</span>
             ) : isLaunching ? (
               <>
                 <Loader2 size={18} className="spin" />
@@ -136,6 +165,32 @@ export function HeroSection({
                 <span>{playButtonText || t.hero.playNow}</span>
               </>
             )}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="secondary-pill-btn glass-pill"
+          onClick={onManualCheckUpdate}
+          disabled={isCheckingUpdate || isUpdating}
+          title={
+            language === "vi"
+              ? "Kiểm tra bản cập nhật mới"
+              : "Check for updates"
+          }
+        >
+          <RefreshCw
+            size={16}
+            className={isCheckingUpdate ? "spin" : undefined}
+          />
+          <span>
+            {isCheckingUpdate
+              ? language === "vi"
+                ? "Đang kiểm tra..."
+                : "Checking..."
+              : language === "vi"
+                ? "Kiểm tra cập nhật"
+                : "Check Updates"}
           </span>
         </button>
 
