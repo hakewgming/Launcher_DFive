@@ -4,7 +4,6 @@ import {
   Play,
   RefreshCw,
   Settings2,
-  Trash2,
   Users,
   Zap,
 } from "lucide-react";
@@ -22,7 +21,6 @@ interface HeroSectionProps {
   serverStatus: ServerStatus;
   updateProgress: UpdateProgress;
   isLaunching: boolean;
-  isClearingCache: boolean;
   hasUpdateAvailable: boolean;
   isCheckingUpdate: boolean;
   wordmarkLogoUrl?: string;
@@ -32,7 +30,6 @@ interface HeroSectionProps {
   onPlay: () => void;
   onUpdateNow: () => void;
   onManualCheckUpdate: () => void;
-  onClearCache: () => void;
   onOpenSettings: () => void;
 }
 
@@ -42,7 +39,6 @@ export function HeroSection({
   serverStatus,
   updateProgress,
   isLaunching,
-  isClearingCache,
   hasUpdateAvailable,
   isCheckingUpdate,
   wordmarkLogoUrl,
@@ -52,7 +48,6 @@ export function HeroSection({
   onPlay,
   onUpdateNow,
   onManualCheckUpdate,
-  onClearCache,
   onOpenSettings,
 }: HeroSectionProps) {
   const t = getTranslations(language);
@@ -192,17 +187,6 @@ export function HeroSection({
                 ? "Kiểm tra cập nhật"
                 : "Check Updates"}
           </span>
-        </button>
-
-        <button
-          type="button"
-          className="secondary-pill-btn glass-pill"
-          onClick={onClearCache}
-          disabled={isClearingCache}
-          title={t.hero.clearCache}
-        >
-          <Trash2 size={16} />
-          <span>{t.hero.clearCache}</span>
         </button>
 
         <button

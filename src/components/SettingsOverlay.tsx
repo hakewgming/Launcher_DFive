@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   FolderOpen,
+  Gamepad2,
+  Globe,
   KeyRound,
   LogOut,
   Monitor,
   Save,
   Search,
+  Sliders,
   Trash2,
   UserCheck,
   Volume2,
@@ -27,10 +30,13 @@ import type {
   WindowDisplayMode,
 } from "@/types/launcher";
 
+type SettingsSection = "display" | "game" | "account";
+
 interface SettingsOverlayProps {
   language: Language;
   settings: LauncherSettings;
   authUser?: AuthUserInfo | null;
+  isClearingCache?: boolean;
   onChangePassword?: (
     oldPassword: string,
     newPassword: string
@@ -44,15 +50,11 @@ interface SettingsOverlayProps {
   onToast: (message: string) => void;
 }
 
-/**
- * Public Player Quick Settings — contains ONLY safe player options.
- * Server IP, Auth API URL, FXServer paths, License Keys, and Git/CDN Updater URLs
- * are isolated inside the separate private DFive FXServer Manager app.
- */
 export function SettingsOverlay({
   language,
   settings,
   authUser,
+  isClearingCache = false,
   onChangePassword,
   onLogout,
   onSave,
@@ -63,54 +65,16 @@ export function SettingsOverlay({
   onToast,
 }: SettingsOverlayProps) {
   const t = getTranslations(language);
+  const isVi = language === "vi";
+
+  const [section, setSection] = useState<SettingsSection>("display");
   const [draft, setDraft] = useState<LauncherSettings>(settings);
   const [gtaValid, setGtaValid] = useState<boolean>(false);
+
   const [oldPw, setOldPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [changingPw, setChangingPw] = useState(false);
-
-  const handlePasswordSubmit = async () => {
-    if (!onChangePassword) return;
-    if (!oldPw || !newPw) {
-      onToast(
-        language === "vi"
-          ? "Vui lòng nhập mật khẩu cũ và mật khẩu mới."
-          : "Please enter current and new password."
-      );
-      return;
-    }
-    if (newPw.length < 6) {
-      onToast(
-        language === "vi"
-          ? "Mật khẩu mới phải có ít nhất 6 ký tự."
-          : "New password must be at least 6 characters."
-      );
-      return;
-    }
-    if (newPw !== confirmPw) {
-      onToast(
-        language === "vi"
-          ? "Mật khẩu mới nhập lại không khớp."
-          : "Confirm password does not match."
-      );
-      return;
-    }
-    setChangingPw(true);
-    try {
-      const res = await onChangePassword(oldPw, newPw);
-      onToast(res.message);
-      if (res.ok) {
-        setOldPw("");
-        setNewPw("");
-        setConfirmPw("");
-      }
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setChangingPw(false);
-    }
-  };
 
   useEffect(() => {
     let active = true;
@@ -143,16 +107,92 @@ export function SettingsOverlay({
     }
   };
 
+  const handlePasswordSubmit = async () => {
+    if (!onChangePassword) return;
+    if (!oldPw || !newPw) {
+      onToast(
+        isVi
+          ? "Vui lòng nhập mật khẩu hiện tại và mật khẩu mới."
+          : "Please enter current and new password."
+      );
+      return;
+    }
+    if (newPw.length < 6) {
+      onToast(
+        isVi
+          ? "Mật khẩu mới phải có ít nhất 6 ký tự."
+          : "New password must be at least 6 characters."
+      );
+      return;
+    }
+    if (newPw !== confirmPw) {
+      onToast(
+        isVi
+          ? "Mật khẩu nhập lại không khớp."
+          : "Confirm password does not match."
+      );
+      return;
+    }
+    setChangingPw(true);
+    try {
+      const res = await onChangePassword(oldPw, newPw);
+      onToast(res.message);
+      if (res.ok) {
+        setOldPw("");
+        setNewPw("");
+        setConfirmPw("");
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setChangingPw(false);
+    }
+  };
+
+  const navItems: Array<{
+    id: SettingsSection;
+    label: string;
+    desc: string;
+    icon: typeof Sliders;
+  }> = [
+    {
+      id: "display",
+      label: isVi ? "Giao diện & Âm thanh" : "Display & Audio",
+      desc: isVi ? "Màn hình, nhạc nền, ngôn ngữ" : "Screen, music, language",
+      icon: Sliders,
+    },
+    {
+      id: "game",
+      label: isVi ? "Game & Bộ nhớ đệm" : "Game & Cache",
+      desc: isVi ? "Thư mục GTA V, Client, Xóa Cache" : "GTA V, Client, Clear Cache",
+      icon: Gamepad2,
+    },
+    ...(authUser
+      ? [
+          {
+            id: "account" as SettingsSection,
+            label: isVi ? "Tài khoản DFive" : "DFive Account",
+            desc: authUser.username,
+            icon: UserCheck,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="glass-panel-backdrop" onClick={onClose}>
-      <div className="glass-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="panel-header">
+      <div
+        className="glass-panel settings-modal-v2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Header */}
+        <div className="panel-header settings-v2-header">
           <div>
             <h2 className="panel-title">{t.settings.title}</h2>
             <p className="panel-subtitle">
-              {language === "vi"
-                ? "Tùy chỉnh thư mục GTA V, thư mục Client, tham số khởi chạy và dọn bộ nhớ đệm."
-                : "Configure your GTA V folder, client path, launch options, and cache."}
+              {isVi
+                ? "Tùy chỉnh nhanh giao diện, âm thanh, đường dẫn GTA V, bộ nhớ đệm và tài khoản."
+                : "Easily configure display, audio, GTA V path, cache, and account."}
             </p>
           </div>
           <button
@@ -165,393 +205,469 @@ export function SettingsOverlay({
           </button>
         </div>
 
-        <div className="panel-body">
-          <div className="field-group">
-            <div className="field-label-row">
-              <span>{t.settings.gtaPathLabel}</span>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  color: gtaValid ? "#86efac" : "#fca5a5",
-                  fontSize: 12,
-                }}
-              >
-                {gtaValid ? (
-                  <>
-                    <CheckCircle2 size={14} /> {t.settings.validPath}
-                  </>
-                ) : (
-                  <>
-                    <XCircle size={14} /> {t.settings.invalidPath}
-                  </>
-                )}
-              </span>
-            </div>
-            <div className="field-row">
-              <input
-                type="text"
-                className="glass-input"
-                value={draft.gtaPath}
-                placeholder={t.settings.gtaPathPlaceholder}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, gtaPath: e.target.value }))
-                }
-              />
-              <button
-                type="button"
-                className="glass-btn"
-                onClick={() => void handleAutoDetect()}
-              >
-                <Search size={14} />
-                <span>{t.settings.autoDetect}</span>
-              </button>
-              <button
-                type="button"
-                className="glass-btn"
-                onClick={() => void handleBrowse("gtaPath")}
-              >
-                <FolderOpen size={14} />
-                <span>{t.settings.browse}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="settings-grid">
-            <div className="field-group">
-              <div className="field-label-row">
-                <span>{t.settings.clientPathLabel}</span>
-              </div>
-              <div className="field-row">
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={draft.clientPath}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      clientPath: e.target.value,
-                    }))
-                  }
-                />
+        {/* 2-Column Body: Left Category Nav + Right Content */}
+        <div className="settings-v2-layout">
+          <nav className="settings-v2-sidebar" aria-label="Settings Categories">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  className="glass-btn"
-                  onClick={() => void handleBrowse("clientPath")}
+                  className={`settings-v2-tab ${active ? "active" : ""}`}
+                  onClick={() => setSection(item.id)}
                 >
-                  <FolderOpen size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div className="field-group">
-              <div className="field-label-row">
-                <span>{t.settings.launchArgsLabel}</span>
-              </div>
-              <input
-                type="text"
-                className="glass-input"
-                value={draft.launchArgs}
-                placeholder={t.settings.launchArgsPlaceholder}
-                onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, launchArgs: e.target.value }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className="settings-grid">
-            <div className="toggle-card">
-              <span>{t.settings.autoUpdateToggle}</span>
-              <button
-                type="button"
-                className={`switch-btn ${draft.autoUpdateOnPlay ? "on" : ""}`}
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    autoUpdateOnPlay: !prev.autoUpdateOnPlay,
-                  }))
-                }
-                aria-label="Toggle Auto-Update"
-              >
-                <span className="switch-thumb" />
-              </button>
-            </div>
-
-            <div className="toggle-card">
-              <span>{t.settings.discordRpcToggle}</span>
-              <button
-                type="button"
-                className={`switch-btn ${draft.discordRpcEnabled ? "on" : ""}`}
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    discordRpcEnabled: !prev.discordRpcEnabled,
-                  }))
-                }
-                aria-label="Toggle Discord RPC"
-              >
-                <span className="switch-thumb" />
-              </button>
-            </div>
-          </div>
-
-          <div className="settings-grid">
-            <div className="toggle-card" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 600 }}>
-                  <Monitor size={15} color="#ffb347" />
-                  {language === "vi" ? "Chế độ màn hình Launcher" : "Launcher Display Mode"}
-                </span>
-              </div>
-              <div className="segmented-control" style={{ width: "100%" }}>
-                <button
-                  type="button"
-                  style={{ flex: 1 }}
-                  className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "fullscreen" ? "active" : ""}`}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, windowMode: "fullscreen" }));
-                    onLivePreviewWindowMode?.("fullscreen");
-                  }}
-                >
-                  Full Screen Windows
-                </button>
-                <button
-                  type="button"
-                  style={{ flex: 1 }}
-                  className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "windowed" ? "active" : ""}`}
-                  onClick={() => {
-                    setDraft((prev) => ({ ...prev, windowMode: "windowed" }));
-                    onLivePreviewWindowMode?.("windowed");
-                  }}
-                >
-                  Windows
-                </button>
-              </div>
-            </div>
-
-            <div className="toggle-card" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontWeight: 600 }}>
-                  {draft.bgmMuted ? (
-                    <VolumeX size={15} color="#fca5a5" />
-                  ) : (
-                    <Volume2 size={15} color="#ffb347" />
-                  )}
-                  {language === "vi" ? "Nhạc nền Launcher" : "Launcher Music"}
-                </span>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "#ffb347", minWidth: 36, textAlign: "right" }}>
-                    {draft.bgmMuted ? "0%" : `${draft.bgmVolume ?? 35}%`}
+                  <span className="settings-v2-tab-icon">
+                    <Icon size={17} />
                   </span>
-                  <button
-                    type="button"
-                    className="glass-btn"
-                    style={{ height: 28, padding: "0 10px", fontSize: 11.5 }}
-                    onClick={() => {
-                      const nextMuted = !draft.bgmMuted;
-                      setDraft((prev) => ({ ...prev, bgmMuted: nextMuted }));
-                      onLivePreviewAudio?.(draft.bgmVolume ?? 35, nextMuted);
+                  <span className="settings-v2-tab-text">
+                    <strong>{item.label}</strong>
+                    <small>{item.desc}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="settings-v2-content">
+            {/* TAB 1: DISPLAY & AUDIO */}
+            {section === "display" && (
+              <div className="settings-v2-stack">
+                <div className="settings-v2-card">
+                  <div className="settings-v2-card-head">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        <Monitor size={16} color="#ffb347" />
+                        <span>
+                          {isVi
+                            ? "Chế độ màn hình Launcher"
+                            : "Launcher Window Mode"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Chọn chế độ toàn màn hình hoặc cửa sổ nhỏ gọn khi mở DFive."
+                          : "Choose fullscreen or compact windowed mode."}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="segmented-control" style={{ width: "100%" }}>
+                    <button
+                      type="button"
+                      style={{ flex: 1, height: 38 }}
+                      className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "fullscreen" ? "active" : ""}`}
+                      onClick={() => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          windowMode: "fullscreen",
+                        }));
+                        onLivePreviewWindowMode?.("fullscreen");
+                      }}
+                    >
+                      Full Screen Windows
+                    </button>
+                    <button
+                      type="button"
+                      style={{ flex: 1, height: 38 }}
+                      className={`segmented-btn ${(draft.windowMode ?? "fullscreen") === "windowed" ? "active" : ""}`}
+                      onClick={() => {
+                        setDraft((prev) => ({
+                          ...prev,
+                          windowMode: "windowed",
+                        }));
+                        onLivePreviewWindowMode?.("windowed");
+                      }}
+                    >
+                      Windows
+                    </button>
+                  </div>
+                </div>
+
+                <div className="settings-v2-card">
+                  <div className="settings-v2-card-head">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        {draft.bgmMuted ? (
+                          <VolumeX size={16} color="#fca5a5" />
+                        ) : (
+                          <Volume2 size={16} color="#ffb347" />
+                        )}
+                        <span>
+                          {isVi ? "Nhạc nền Launcher" : "Launcher Music"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Điều chỉnh âm lượng nhạc nền (mặc định 35%) hoặc tắt tiếng ngay."
+                          : "Adjust background music volume (default 35%) or mute."}
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span className="settings-v2-vol-badge">
+                        {draft.bgmMuted ? "0%" : `${draft.bgmVolume ?? 35}%`}
+                      </span>
+                      <button
+                        type="button"
+                        className="glass-btn"
+                        style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
+                        onClick={() => {
+                          const nextMuted = !draft.bgmMuted;
+                          setDraft((prev) => ({ ...prev, bgmMuted: nextMuted }));
+                          onLivePreviewAudio?.(
+                            draft.bgmVolume ?? 35,
+                            nextMuted
+                          );
+                        }}
+                      >
+                        {draft.bgmMuted
+                          ? isVi
+                            ? "Bật âm"
+                            : "Unmute"
+                          : isVi
+                            ? "Tắt âm"
+                            : "Mute"}
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={draft.bgmMuted ? 0 : (draft.bgmVolume ?? 35)}
+                    onChange={(e) => {
+                      const vol = Number(e.target.value);
+                      const muted = vol === 0;
+                      setDraft((prev) => ({
+                        ...prev,
+                        bgmVolume: vol,
+                        bgmMuted: muted,
+                      }));
+                      onLivePreviewAudio?.(vol, muted);
                     }}
-                  >
-                    {draft.bgmMuted
-                      ? language === "vi"
-                        ? "Bật âm"
-                        : "Unmute"
-                      : language === "vi"
-                        ? "Tắt âm"
-                        : "Mute"}
-                  </button>
+                    className="settings-v2-slider"
+                  />
+                </div>
+
+                <div className="settings-v2-row-2">
+                  <div className="settings-v2-card">
+                    <div className="settings-v2-card-title" style={{ marginBottom: 10 }}>
+                      <Globe size={15} color="#ffb347" />
+                      <span>{t.settings.languageLabel}</span>
+                    </div>
+                    <div className="segmented-control" style={{ width: "100%" }}>
+                      <button
+                        type="button"
+                        style={{ flex: 1 }}
+                        className={`segmented-btn ${draft.language === "vi" ? "active" : ""}`}
+                        onClick={() =>
+                          setDraft((prev) => ({ ...prev, language: "vi" }))
+                        }
+                      >
+                        Tiếng Việt
+                      </button>
+                      <button
+                        type="button"
+                        style={{ flex: 1 }}
+                        className={`segmented-btn ${draft.language === "en" ? "active" : ""}`}
+                        onClick={() =>
+                          setDraft((prev) => ({ ...prev, language: "en" }))
+                        }
+                      >
+                        English
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="settings-v2-card settings-v2-switch-row">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        <span>{t.settings.discordRpcToggle}</span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Hiện trạng thái đang chơi DFive trên Discord."
+                          : "Show DFive playing status on Discord."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={`switch-btn ${draft.discordRpcEnabled ? "on" : ""}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          discordRpcEnabled: !prev.discordRpcEnabled,
+                        }))
+                      }
+                      aria-label="Toggle Discord RPC"
+                    >
+                      <span className="switch-thumb" />
+                    </button>
+                  </div>
                 </div>
               </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={draft.bgmMuted ? 0 : (draft.bgmVolume ?? 35)}
-                onChange={(e) => {
-                  const vol = Number(e.target.value);
-                  const muted = vol === 0;
-                  setDraft((prev) => ({
-                    ...prev,
-                    bgmVolume: vol,
-                    bgmMuted: muted,
-                  }));
-                  onLivePreviewAudio?.(vol, muted);
-                }}
-                style={{ width: "100%", accentColor: "#ff7a18", cursor: "pointer" }}
-              />
-            </div>
-          </div>
+            )}
 
-          {authUser && (
-            <div
-              className="toggle-card"
-              style={{
-                flexDirection: "column",
-                alignItems: "stretch",
-                gap: 12,
-                border: "1px solid rgba(255, 122, 24, 0.28)",
-                background: "rgba(255, 122, 24, 0.06)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  flexWrap: "wrap",
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 7,
-                      fontWeight: 700,
-                      color: "#fff",
-                    }}
-                  >
-                    <UserCheck size={15} color="#ffb347" />
-                    {language === "vi"
-                      ? `Tài khoản DFive: ${authUser.username}`
-                      : `DFive Account: ${authUser.username}`}
+            {/* TAB 2: GAME & CACHE */}
+            {section === "game" && (
+              <div className="settings-v2-stack">
+                <div className="settings-v2-card">
+                  <div className="settings-v2-card-head" style={{ marginBottom: 10 }}>
+                    <div className="settings-v2-card-title">
+                      <span>{t.settings.gtaPathLabel}</span>
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        color: gtaValid ? "#86efac" : "#fca5a5",
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {gtaValid ? (
+                        <>
+                          <CheckCircle2 size={14} /> {t.settings.validPath}
+                        </>
+                      ) : (
+                        <>
+                          <XCircle size={14} /> {t.settings.invalidPath}
+                        </>
+                      )}
+                    </span>
                   </div>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: "var(--text-muted)",
-                      marginTop: 2,
-                    }}
-                  >
-                    {authUser.email
-                      ? authUser.email
-                      : language === "vi"
-                        ? "Đổi mật khẩu trực tiếp hoặc đăng xuất khỏi thiết bị này."
-                        : "Change your password or sign out on this device."}
+                  <div className="field-row">
+                    <input
+                      type="text"
+                      className="glass-input"
+                      value={draft.gtaPath}
+                      placeholder={t.settings.gtaPathPlaceholder}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          gtaPath: e.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      onClick={() => void handleAutoDetect()}
+                    >
+                      <Search size={14} />
+                      <span>{t.settings.autoDetect}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      onClick={() => void handleBrowse("gtaPath")}
+                    >
+                      <FolderOpen size={14} />
+                      <span>{t.settings.browse}</span>
+                    </button>
                   </div>
                 </div>
-                {onLogout && (
+
+                <div className="settings-v2-row-2">
+                  <div className="settings-v2-card">
+                    <div className="settings-v2-card-title" style={{ marginBottom: 8 }}>
+                      <span>{t.settings.clientPathLabel}</span>
+                    </div>
+                    <div className="field-row">
+                      <input
+                        type="text"
+                        className="glass-input"
+                        value={draft.clientPath}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            clientPath: e.target.value,
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="glass-btn"
+                        onClick={() => void handleBrowse("clientPath")}
+                      >
+                        <FolderOpen size={14} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="settings-v2-card">
+                    <div className="settings-v2-card-title" style={{ marginBottom: 8 }}>
+                      <span>{t.settings.launchArgsLabel}</span>
+                    </div>
+                    <input
+                      type="text"
+                      className="glass-input"
+                      value={draft.launchArgs}
+                      placeholder={t.settings.launchArgsPlaceholder}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          launchArgs: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Clear Cache Card (only inside Settings) */}
+                <div className="settings-v2-card settings-v2-cache-card">
+                  <div>
+                    <div className="settings-v2-card-title">
+                      <Trash2 size={16} color="#fca5a5" />
+                      <span>{t.settings.clearCacheTitle}</span>
+                    </div>
+                    <p className="settings-v2-card-desc">
+                      {t.settings.clearCacheDesc}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     className="glass-btn"
+                    disabled={isClearingCache}
                     style={{
-                      borderColor: "rgba(239, 68, 68, 0.35)",
+                      borderColor: "rgba(239, 68, 68, 0.38)",
                       color: "#fca5a5",
+                      whiteSpace: "nowrap",
                     }}
-                    onClick={onLogout}
+                    onClick={onClearCache}
                   >
-                    <LogOut size={14} />
-                    <span>{language === "vi" ? "Đăng xuất" : "Sign Out"}</span>
-                  </button>
-                )}
-              </div>
-
-              {onChangePassword && (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr 1fr auto",
-                    gap: 8,
-                    alignItems: "center",
-                  }}
-                >
-                  <input
-                    type="password"
-                    className="glass-input"
-                    value={oldPw}
-                    onChange={(e) => setOldPw(e.target.value)}
-                    placeholder={
-                      language === "vi" ? "Mật khẩu cũ" : "Current password"
-                    }
-                  />
-                  <input
-                    type="password"
-                    className="glass-input"
-                    value={newPw}
-                    onChange={(e) => setNewPw(e.target.value)}
-                    placeholder={
-                      language === "vi" ? "Mật khẩu mới" : "New password"
-                    }
-                  />
-                  <input
-                    type="password"
-                    className="glass-input"
-                    value={confirmPw}
-                    onChange={(e) => setConfirmPw(e.target.value)}
-                    placeholder={
-                      language === "vi" ? "Nhập lại MK mới" : "Confirm new"
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="glass-btn primary"
-                    disabled={changingPw}
-                    onClick={() => void handlePasswordSubmit()}
-                  >
-                    <KeyRound size={14} />
+                    <Trash2 size={14} />
                     <span>
-                      {changingPw
-                        ? "..."
-                        : language === "vi"
-                          ? "Đổi MK"
-                          : "Update"}
+                      {isClearingCache
+                        ? isVi
+                          ? "Đang xóa..."
+                          : "Clearing..."
+                        : t.settings.clearCacheBtn}
                     </span>
                   </button>
                 </div>
-              )}
-            </div>
-          )}
-
-          <div className="toggle-card">
-            <div>
-              <div style={{ fontWeight: 600 }}>{t.settings.clearCacheTitle}</div>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                {t.settings.clearCacheDesc}
               </div>
-            </div>
-            <button type="button" className="glass-btn" onClick={onClearCache}>
-              <Trash2 size={14} />
-              <span>{t.settings.clearCacheBtn}</span>
-            </button>
+            )}
+
+            {/* TAB 3: ACCOUNT */}
+            {section === "account" && authUser && (
+              <div className="settings-v2-stack">
+                <div className="settings-v2-card settings-v2-switch-row">
+                  <div>
+                    <div className="settings-v2-card-title">
+                      <UserCheck size={17} color="#ffb347" />
+                      <span>{authUser.username}</span>
+                    </div>
+                    <p className="settings-v2-card-desc">
+                      {authUser.email
+                        ? authUser.email
+                        : isVi
+                          ? "Tài khoản DFive đã xác thực — ghi nhớ đăng nhập 30 ngày."
+                          : "Verified DFive account — remembered for 30 days."}
+                    </p>
+                  </div>
+                  {onLogout && (
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      style={{
+                        borderColor: "rgba(239, 68, 68, 0.4)",
+                        color: "#fca5a5",
+                      }}
+                      onClick={onLogout}
+                    >
+                      <LogOut size={14} />
+                      <span>{isVi ? "Đăng xuất" : "Sign Out"}</span>
+                    </button>
+                  )}
+                </div>
+
+                {onChangePassword && (
+                  <div className="settings-v2-card">
+                    <div className="settings-v2-card-title" style={{ marginBottom: 4 }}>
+                      <KeyRound size={16} color="#ffb347" />
+                      <span>{isVi ? "Đổi mật khẩu tài khoản" : "Change Password"}</span>
+                    </div>
+                    <p className="settings-v2-card-desc" style={{ marginBottom: 14 }}>
+                      {isVi
+                        ? "Nhập mật khẩu hiện tại và mật khẩu mới (tối thiểu 6 ký tự)."
+                        : "Enter your current password and a new password (min 6 characters)."}
+                    </p>
+                    <div className="settings-v2-pw-grid">
+                      <input
+                        type="password"
+                        className="glass-input"
+                        value={oldPw}
+                        onChange={(e) => setOldPw(e.target.value)}
+                        placeholder={
+                          isVi ? "Mật khẩu hiện tại" : "Current password"
+                        }
+                      />
+                      <input
+                        type="password"
+                        className="glass-input"
+                        value={newPw}
+                        onChange={(e) => setNewPw(e.target.value)}
+                        placeholder={isVi ? "Mật khẩu mới" : "New password"}
+                      />
+                      <input
+                        type="password"
+                        className="glass-input"
+                        value={confirmPw}
+                        onChange={(e) => setConfirmPw(e.target.value)}
+                        placeholder={
+                          isVi ? "Nhập lại mật khẩu mới" : "Confirm new password"
+                        }
+                      />
+                      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className="glass-btn primary"
+                          disabled={changingPw}
+                          onClick={() => void handlePasswordSubmit()}
+                        >
+                          <KeyRound size={14} />
+                          <span>
+                            {changingPw
+                              ? isVi
+                                ? "Đang cập nhật..."
+                                : "Updating..."
+                              : isVi
+                                ? "Cập nhật mật khẩu"
+                                : "Update Password"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Clean Footer */}
         <div className="panel-footer">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-              {t.settings.languageLabel}:
-            </span>
-            <div className="segmented-control">
-              <button
-                type="button"
-                className={`segmented-btn ${draft.language === "vi" ? "active" : ""}`}
-                onClick={() => setDraft((prev) => ({ ...prev, language: "vi" }))}
-              >
-                Tiếng Việt
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn ${draft.language === "en" ? "active" : ""}`}
-                onClick={() => setDraft((prev) => ({ ...prev, language: "en" }))}
-              >
-                English
-              </button>
-            </div>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            {isVi
+              ? "Thay đổi âm thanh & màn hình áp dụng ngay khi bấm Lưu."
+              : "Audio & display changes are saved when you click Save."}
+          </span>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button type="button" className="glass-btn" onClick={onClose}>
+              <span>{isVi ? "Đóng" : "Cancel"}</span>
+            </button>
+            <button
+              type="button"
+              className="glass-btn primary"
+              onClick={() => onSave(draft)}
+            >
+              <Save size={15} />
+              <span>{t.settings.saveBtn}</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            className="glass-btn primary"
-            onClick={() => onSave(draft)}
-          >
-            <Save size={15} />
-            <span>{t.settings.saveBtn}</span>
-          </button>
         </div>
       </div>
     </div>
