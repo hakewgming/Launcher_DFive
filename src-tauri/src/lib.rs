@@ -1,3 +1,4 @@
+mod anticheat;
 mod config;
 mod discord_rpc;
 mod game;
@@ -5,6 +6,7 @@ mod self_updater;
 mod server;
 mod updater;
 
+use anticheat::AntiCheatState;
 use discord_rpc::DiscordRpcState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,6 +15,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(DiscordRpcState::new())
+        .manage(AntiCheatState::new())
         .invoke_handler(tauri::generate_handler![
             config::bootstrap_workspace,
             config::load_settings,
@@ -26,6 +29,13 @@ pub fn run() {
             self_updater::check_app_self_update,
             self_updater::install_app_self_update,
             discord_rpc::update_discord_presence,
+            anticheat::run_anticheat_scan,
+            anticheat::start_anticheat_watchdog,
+            anticheat::stop_anticheat_watchdog,
+            anticheat::get_anticheat_logs,
+            anticheat::clear_anticheat_logs,
+            anticheat::export_anticheat_logs,
+            anticheat::send_anticheat_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running DFive Launcher");

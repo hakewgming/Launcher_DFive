@@ -1,6 +1,6 @@
 export type Language = "vi" | "en";
 
-export type NavTab = "home" | "updates" | "settings";
+export type NavTab = "home" | "updates" | "anticheat" | "settings";
 
 export type WindowDisplayMode = "fullscreen" | "windowed";
 
@@ -155,4 +155,32 @@ export interface NotificationItem {
   titleEn: string;
   time: string;
   unread: boolean;
+}
+
+export type AntiCheatLevel = "INFO" | "WARN" | "ALERT" | "CRITICAL";
+
+export type AntiCheatCategory =
+  | "INTEGRITY"
+  | "PROCESS"
+  | "MEMORY"
+  | "NETWORK"
+  | "EXPLOIT"
+  | "SYSTEM";
+
+export interface AntiCheatLogEntry {
+  id: number;
+  timestamp: string;
+  level: AntiCheatLevel;
+  category: AntiCheatCategory;
+  message: string;
+  details?: string | null;
+}
+
+export interface AntiCheatScanResult {
+  passed: boolean;
+  blocked: boolean;
+  findingsCount: number;
+  criticalCount: number;
+  summary: string;
+  clientHash?: string | null;
 }

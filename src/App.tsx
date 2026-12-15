@@ -16,9 +16,12 @@ import {
   fetchServerStatus,
   installAppSelfUpdate,
   launchGame,
+  listenAntiCheatViolations,
   loadSettings,
+  runAntiCheatScan,
   runAutoUpdate,
   saveSettings,
+  startAntiCheatWatchdog,
   updateDiscordPresence,
   windowStartDragging,
 } from "@/services/tauriBridge";
@@ -30,6 +33,7 @@ import type {
   UpdateProgress,
   WindowDisplayMode,
 } from "@/types/launcher";
+import { AntiCheatConsole } from "@/components/AntiCheatConsole";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
@@ -289,6 +293,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeTab]);
 
+  // Listen for critical runtime anti-cheat violations from watchdog
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listenAntiCheatViolations((entry) => {
+      showToast(`🛡️ Anti-Cheat: ${entry.message}`);
+      setActiveTab("anticheat");
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [showToast]);
+
   const activeFeedItem = useMemo(
     () =>
       cms.feedItems.find((item) => item.id === activeFeedId) ??
@@ -380,6 +398,17 @@ export default function App() {
       }
 
       setIsLaunching(true);
+      const acScan = await runAntiCheatScan(
+        settings.gtaPath,
+        settings.clientPath
+      );
+      if (acScan.blocked) {
+        showToast(`🛡️ ${acScan.summary}`);
+        setActiveTab("anticheat");
+        return;
+      }
+
+      void startAntiCheatWatchdog();
       void updateDiscordPresence(
         settings.discordRpcEnabled,
         `Đang chơi ${cms.serverName || LAUNCHER_CONFIG.mainServer.name}`,
@@ -510,6 +539,16 @@ export default function App() {
             setActiveTab("home");
           }}
           onTriggerUpdateCheck={() => void handleCheckUpdateOnly()}
+        />
+      )}
+
+      {activeTab === "anticheat" && (
+        <AntiCheatConsole
+          language={settings.language}
+          gtaPath={settings.gtaPath}
+          clientPath={settings.clientPath}
+          onClose={() => setActiveTab("home")}
+          onToast={showToast}
         />
       )}
 

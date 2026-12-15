@@ -639,3 +639,94 @@ export async function installAppSelfUpdate(
     unlisten();
   }
 }
+
+export async function runAntiCheatScan(
+  gtaPath: string,
+  clientPath: string
+): Promise<import("@/types/launcher").AntiCheatScanResult> {
+  if (!isTauriRuntime()) {
+    return {
+      passed: true,
+      blocked: false,
+      findingsCount: 0,
+      criticalCount: 0,
+      summary: "Web preview mode: anti-cheat scan skipped.",
+    };
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("run_anticheat_scan", { gtaPath, clientPath });
+}
+
+export async function startAntiCheatWatchdog(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("start_anticheat_watchdog");
+}
+
+export async function stopAntiCheatWatchdog(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("stop_anticheat_watchdog");
+}
+
+export async function getAntiCheatLogs(): Promise<
+  import("@/types/launcher").AntiCheatLogEntry[]
+> {
+  if (!isTauriRuntime()) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke("get_anticheat_logs");
+}
+
+export async function clearAntiCheatLogs(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("clear_anticheat_logs");
+}
+
+export async function exportAntiCheatLogs(): Promise<string> {
+  if (!isTauriRuntime()) return "[]";
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("export_anticheat_logs");
+}
+
+export async function sendAntiCheatReport(params: {
+  relayUrl?: string;
+  username?: string;
+  level: import("@/types/launcher").AntiCheatLevel;
+  category: import("@/types/launcher").AntiCheatCategory;
+  message: string;
+  details?: string;
+}): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("send_anticheat_report", {
+    relayUrl: params.relayUrl ?? null,
+    username: params.username ?? null,
+    level: params.level,
+    category: params.category,
+    message: params.message,
+    details: params.details ?? null,
+  });
+}
+
+export async function listenAntiCheatLogs(
+  onLog: (entry: import("@/types/launcher").AntiCheatLogEntry) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<import("@/types/launcher").AntiCheatLogEntry>(
+    "anticheat://log",
+    (ev) => onLog(ev.payload)
+  );
+}
+
+export async function listenAntiCheatViolations(
+  onViolation: (entry: import("@/types/launcher").AntiCheatLogEntry) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<import("@/types/launcher").AntiCheatLogEntry>(
+    "anticheat://violation",
+    (ev) => onViolation(ev.payload)
+  );
+}

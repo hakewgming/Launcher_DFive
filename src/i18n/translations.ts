@@ -6,6 +6,7 @@ export const TRANSLATIONS = {
       home: "Trang chủ",
       server: "FXServer & Framework",
       updates: "Tin tức & Cập nhật",
+      anticheat: "Anti-Cheat & Console",
       settings: "Cài đặt nhanh",
     },
     topbar: {
@@ -124,6 +125,7 @@ export const TRANSLATIONS = {
       home: "Home",
       server: "FXServer & Framework",
       updates: "News & Updates",
+      anticheat: "Anti-Cheat & Console",
       settings: "Quick Settings",
     },
     topbar: {
