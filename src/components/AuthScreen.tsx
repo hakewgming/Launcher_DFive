@@ -127,12 +127,21 @@ export function AuthScreen({
 
   return (
     <main className="launcher-shell auth-aaa-shell">
-      {/* Crisp cinematic night city + supercar artwork */}
+      {/* Crisp cinematic looping video background */}
       <div className="hero-backdrop" aria-hidden="true">
-        <img
-          src={backgroundUrl}
-          alt=""
-          className="hero-backdrop-img active auth-aaa-bg-img"
+        <video
+          className="hero-backdrop-video auth-aaa-bg-img"
+          src="/video/launcher-bg.mp4"
+          poster={backgroundUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          disableRemotePlayback
+          tabIndex={-1}
         />
       </div>
       {/* Left-to-right cinematic gradient overlay revealing the right side artwork */}

@@ -2166,4 +2166,30 @@ body,
   }
 }
 
+/* ==================== Seamless Looping Video Background ==================== */
+.hero-backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+.hero-backdrop-video::-webkit-media-controls,
+.hero-backdrop-video::-webkit-media-controls-enclosure,
+.hero-backdrop-video::-webkit-media-controls-panel,
+.hero-backdrop-video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+
 
