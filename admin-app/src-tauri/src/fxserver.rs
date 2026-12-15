@@ -57,6 +57,7 @@ pub struct FxServerState {
     pub last_bridge_poll: Arc<Mutex<Option<Instant>>>,
     pub suppress_hitch: Arc<Mutex<bool>>,
     pub hitch_tracker: Arc<Mutex<(u64, Instant)>>,
+    pub require_launcher_auth: Arc<Mutex<bool>>,
 }
 
 impl FxServerState {
@@ -89,7 +90,56 @@ impl FxServerState {
             last_bridge_poll: Arc::new(Mutex::new(None)),
             suppress_hitch: Arc::new(Mutex::new(true)),
             hitch_tracker: Arc::new(Mutex::new((0, Instant::now()))),
+            require_launcher_auth: Arc::new(Mutex::new(true)),
         }
+    }
+
+    pub async fn bridge_post(&self, path: &str, body: serde_json::Value) -> bool {
+        if !self.is_running() {
+            return false;
+        }
+        let token = self.bridge_token.lock().map(|g| g.clone()).unwrap_or_default();
+        let port = self.server_port.lock().map(|g| *g).unwrap_or(30120);
+        if token.is_empty() {
+            return false;
+        }
+        let url = format!("http://127.0.0.1:{port}/dfive_bridge{path}");
+        matches!(
+            self.http_client
+                .post(&url)
+                .header("X-DFive-Token", &token)
+                .json(&body)
+                .send()
+                .await,
+            Ok(resp) if resp.status().is_success()
+        )
+    }
+
+    pub async fn bridge_allow_ip(&self, ip: &str, username: &str, ttl_secs: u64) {
+        let _ = self
+            .bridge_post(
+                "/allow-ip",
+                serde_json::json!({ "ip": ip, "username": username, "ttl": ttl_secs }),
+            )
+            .await;
+    }
+
+    pub async fn bridge_revoke_ip(&self, ip: &str) {
+        if ip.trim().is_empty() {
+            return;
+        }
+        let _ = self
+            .bridge_post("/revoke-ip", serde_json::json!({ "ip": ip }))
+            .await;
+    }
+
+    pub async fn bridge_set_require_launcher_auth(&self, enabled: bool) {
+        if let Ok(mut g) = self.require_launcher_auth.lock() {
+            *g = enabled;
+        }
+        let _ = self
+            .bridge_post("/auth-config", serde_json::json!({ "requireLauncherAuth": enabled }))
+            .await;
     }
 
     pub fn set_app_handle(&self, handle: AppHandle) {
@@ -922,7 +972,10 @@ server_only 'yes'
 server_script 'server.lua'
 "#;
 
-const DFIVE_BRIDGE_SERVER_LUA: &str = r#"local function getToken()
+const DFIVE_BRIDGE_SERVER_LUA: &str = r#"local allowedIps = {}
+local requireLauncherAuth = true
+
+local function getToken()
     return GetConvar('dfive_bridge_token', '')
 end
 
@@ -932,6 +985,13 @@ local function isAuthorized(req)
     local headers = req.headers or {}
     local provided = headers['x-dfive-token'] or headers['X-DFive-Token'] or ''
     return provided == expected
+end
+
+local function normalizeIp(raw)
+    if not raw or raw == '' then return '' end
+    local ip = tostring(raw):gsub('^::ffff:', '')
+    ip = ip:gsub(':%d+$', '')
+    return ip
 end
 
 local function listResources()
@@ -950,6 +1010,25 @@ local function listResources()
     return items
 end
 
+-- Deep FXServer Sync: only allow players who logged in via official DFive Launcher
+AddEventHandler('playerConnecting', function(playerName, _setKickReason, deferrals)
+    if not requireLauncherAuth then return end
+    local src = source
+    deferrals.defer()
+    Wait(50)
+    deferrals.update('Đang xác thực phiên đăng nhập DFive Launcher...')
+    local endpoint = normalizeIp(GetPlayerEndpoint(src))
+    local ticket = allowedIps[endpoint]
+    local now = os.time()
+    if ticket and ticket.expires and now <= ticket.expires then
+        print(string.format('^2[DFive Auth] Cho phep ^7%s ^2(%s - TK: %s) vao server tu DFive Launcher!^0', tostring(playerName), endpoint, tostring(ticket.username)))
+        deferrals.done()
+    else
+        print(string.format('^1[DFive Auth] Tu choi ^7%s ^1(%s): chua dang nhap qua DFive Launcher!^0', tostring(playerName), endpoint))
+        deferrals.done('⛔ Bạn phải đăng nhập tài khoản và bấm CHƠI NGAY trên ứng dụng DFive Launcher chính thức để vào server!')
+    end
+end)
+
 SetHttpHandler(function(req, res)
     if not isAuthorized(req) then
         res.writeHead(403, { ['Content-Type'] = 'application/json' })
@@ -959,7 +1038,57 @@ SetHttpHandler(function(req, res)
 
     if req.path == '/resources' and req.method == 'GET' then
         res.writeHead(200, { ['Content-Type'] = 'application/json' })
-        res.send(json.encode({ ok = true, resources = listResources() }))
+        res.send(json.encode({ ok = true, resources = listResources(), requireLauncherAuth = requireLauncherAuth }))
+        return
+    end
+
+    if req.path == '/allow-ip' and req.method == 'POST' then
+        req.setDataHandler(function(body)
+            local okParse, payload = pcall(json.decode, body or '{}')
+            if okParse and type(payload) == 'table' and type(payload.ip) == 'string' then
+                local ip = normalizeIp(payload.ip)
+                local ttl = tonumber(payload.ttl) or 300
+                allowedIps[ip] = {
+                    username = tostring(payload.username or 'Player'),
+                    expires = os.time() + ttl
+                }
+                print(string.format('^5[DFive Auth] Da cap ve vao server cho %s (%s) trong %ds^0', tostring(payload.username or 'Player'), ip, ttl))
+            end
+            res.writeHead(200, { ['Content-Type'] = 'application/json' })
+            res.send(json.encode({ ok = true }))
+        end)
+        return
+    end
+
+    if req.path == '/revoke-ip' and req.method == 'POST' then
+        req.setDataHandler(function(body)
+            local okParse, payload = pcall(json.decode, body or '{}')
+            if okParse and type(payload) == 'table' and type(payload.ip) == 'string' then
+                local ip = normalizeIp(payload.ip)
+                allowedIps[ip] = nil
+                -- Also kick currently connected player with that IP if online
+                for _, pid in ipairs(GetPlayers()) do
+                    if normalizeIp(GetPlayerEndpoint(pid)) == ip then
+                        DropPlayer(pid, 'Tài khoản DFive của bạn đã bị khóa bởi quản trị viên.')
+                    end
+                end
+            end
+            res.writeHead(200, { ['Content-Type'] = 'application/json' })
+            res.send(json.encode({ ok = true }))
+        end)
+        return
+    end
+
+    if req.path == '/auth-config' and req.method == 'POST' then
+        req.setDataHandler(function(body)
+            local okParse, payload = pcall(json.decode, body or '{}')
+            if okParse and type(payload) == 'table' and type(payload.requireLauncherAuth) == 'boolean' then
+                requireLauncherAuth = payload.requireLauncherAuth
+                print(string.format('^3[DFive Auth] Bat buoc dang nhap qua DFive Launcher: %s^0', tostring(requireLauncherAuth)))
+            end
+            res.writeHead(200, { ['Content-Type'] = 'application/json' })
+            res.send(json.encode({ ok = true, requireLauncherAuth = requireLauncherAuth }))
+        end)
         return
     end
 

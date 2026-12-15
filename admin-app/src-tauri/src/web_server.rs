@@ -1,4 +1,5 @@
 use crate::admin_config::read_admin_config_sync;
+use crate::auth_db;
 use crate::fxserver::{
     build_status_info, collect_system_metrics, execute_resource_action_internal,
     fetch_live_players_internal, spawn_fxserver_internal, FxServerState,
@@ -8,8 +9,8 @@ use crate::launcher_cms::{
     save_launcher_cms_sync, save_media_base64, LauncherCmsConfig,
 };
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, Path as AxumPath, Request, State},
-    http::{header, StatusCode},
+    extract::{ConnectInfo, DefaultBodyLimit, Path as AxumPath, Query, Request, State},
+    http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -295,6 +296,338 @@ async fn api_upload_launcher_media(Json(body): Json<MediaUploadBody>) -> Json<se
     }
 }
 
+fn extract_bearer(headers: &HeaderMap) -> String {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn extract_client_ip(addr: SocketAddr, headers: &HeaderMap) -> String {
+    if let Some(xff) = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(',').next())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        return xff.to_string();
+    }
+    addr.ip().to_string()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthRegisterBody {
+    username: String,
+    password: String,
+    #[serde(default)]
+    email: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthLoginBody {
+    username: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthChangePasswordBody {
+    old_password: String,
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+struct AdminAccountsQuery {
+    q: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminBanBody {
+    account_id: u64,
+    banned: bool,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminResetPwBody {
+    account_id: u64,
+    new_password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDeleteAccountBody {
+    account_id: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminRequireLauncherBody {
+    enabled: bool,
+}
+
+async fn api_public_auth_register(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<AuthRegisterBody>,
+) -> Json<serde_json::Value> {
+    let ip = extract_client_ip(addr, &headers);
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::register_account(
+            &body.username,
+            &body.password,
+            body.email.as_deref(),
+            &ip,
+        )
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi xử lý đăng ký: {e}")));
+
+    match res {
+        Ok(auth) => Json(serde_json::json!({
+            "ok": true,
+            "token": auth.token,
+            "user": auth.user,
+            "message": "Đăng ký tài khoản DFive thành công!",
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_public_auth_login(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<AuthLoginBody>,
+) -> Json<serde_json::Value> {
+    let ip = extract_client_ip(addr, &headers);
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::login_account(&body.username, &body.password, &ip)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi xử lý đăng nhập: {e}")));
+
+    match res {
+        Ok(auth) => Json(serde_json::json!({
+            "ok": true,
+            "token": auth.token,
+            "user": auth.user,
+            "message": "Đăng nhập thành công!",
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_public_auth_me(headers: HeaderMap) -> Json<serde_json::Value> {
+    let token = extract_bearer(&headers);
+    let res = tokio::task::spawn_blocking(move || auth_db::validate_session(&token))
+        .await
+        .unwrap_or_else(|e| Err(format!("Lỗi kiểm tra phiên: {e}")));
+
+    match res {
+        Ok(user) => Json(serde_json::json!({
+            "ok": true,
+            "user": user,
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_public_auth_logout(headers: HeaderMap) -> Json<ApiMsg> {
+    let token = extract_bearer(&headers);
+    let _ = tokio::task::spawn_blocking(move || auth_db::logout_session(&token)).await;
+    Json(ApiMsg {
+        ok: true,
+        message: "Đã đăng xuất tài khoản.".to_string(),
+    })
+}
+
+async fn api_public_auth_change_password(
+    headers: HeaderMap,
+    Json(body): Json<AuthChangePasswordBody>,
+) -> Json<ApiMsg> {
+    let token = extract_bearer(&headers);
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::change_own_password(&token, &body.old_password, &body.new_password)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi đổi mật khẩu: {e}")));
+
+    match res {
+        Ok(()) => Json(ApiMsg {
+            ok: true,
+            message: "Đổi mật khẩu thành công!".to_string(),
+        }),
+        Err(e) => Json(ApiMsg {
+            ok: false,
+            message: e,
+        }),
+    }
+}
+
+async fn api_public_auth_play_ticket(
+    State(st): State<WebAppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> Json<serde_json::Value> {
+    let token = extract_bearer(&headers);
+    let ip = extract_client_ip(addr, &headers);
+    let res = tokio::task::spawn_blocking(move || auth_db::create_play_ticket(&token, &ip))
+        .await
+        .unwrap_or_else(|e| Err(format!("Lỗi cấp vé vào game: {e}")));
+
+    match res {
+        Ok(ticket) => {
+            let bridge_ok = st
+                .fx
+                .bridge_allow_ip(&ticket.ip, &ticket.username, 300)
+                .await
+                .is_ok();
+            Json(serde_json::json!({
+                "ok": true,
+                "ticket": ticket,
+                "bridgeSynced": bridge_ok,
+                "message": "Đã xác thực tài khoản DFive — sẵn sàng vào máy chủ!",
+            }))
+        }
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_admin_list_accounts(
+    State(st): State<WebAppState>,
+    Query(q): Query<AdminAccountsQuery>,
+) -> Json<serde_json::Value> {
+    let require_launcher_auth = st
+        .fx
+        .require_launcher_auth
+        .lock()
+        .map(|g| *g)
+        .unwrap_or(true);
+    let search = q.q;
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::admin_list_accounts(search.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi tải danh sách tài khoản: {e}")));
+
+    match res {
+        Ok(accounts) => Json(serde_json::json!({
+            "ok": true,
+            "accounts": accounts,
+            "requireLauncherAuth": require_launcher_auth,
+        })),
+        Err(e) => Json(serde_json::json!({
+            "ok": false,
+            "accounts": [],
+            "requireLauncherAuth": require_launcher_auth,
+            "message": e,
+        })),
+    }
+}
+
+async fn api_admin_ban_account(
+    State(st): State<WebAppState>,
+    Json(body): Json<AdminBanBody>,
+) -> Json<ApiMsg> {
+    let banned = body.banned;
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::admin_set_ban(body.account_id, body.banned, &body.reason)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi cập nhật trạng thái khóa: {e}")));
+
+    match res {
+        Ok(last_ip) => {
+            if banned && !last_ip.trim().is_empty() {
+                let _ = st.fx.bridge_revoke_ip(&last_ip).await;
+            }
+            Json(ApiMsg {
+                ok: true,
+                message: if banned {
+                    "Đã khóa tài khoản & thu hồi quyền vào FXServer.".to_string()
+                } else {
+                    "Đã mở khóa tài khoản thành công.".to_string()
+                },
+            })
+        }
+        Err(e) => Json(ApiMsg {
+            ok: false,
+            message: e,
+        }),
+    }
+}
+
+async fn api_admin_reset_password(Json(body): Json<AdminResetPwBody>) -> Json<ApiMsg> {
+    let res = tokio::task::spawn_blocking(move || {
+        auth_db::admin_reset_password(body.account_id, &body.new_password)
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("Lỗi đặt lại mật khẩu: {e}")));
+
+    match res {
+        Ok(()) => Json(ApiMsg {
+            ok: true,
+            message: "Đã đặt lại mật khẩu tài khoản thành công!".to_string(),
+        }),
+        Err(e) => Json(ApiMsg {
+            ok: false,
+            message: e,
+        }),
+    }
+}
+
+async fn api_admin_delete_account(Json(body): Json<AdminDeleteAccountBody>) -> Json<ApiMsg> {
+    let res = tokio::task::spawn_blocking(move || auth_db::admin_delete_account(body.account_id))
+        .await
+        .unwrap_or_else(|e| Err(format!("Lỗi xóa tài khoản: {e}")));
+
+    match res {
+        Ok(()) => Json(ApiMsg {
+            ok: true,
+            message: "Đã xóa tài khoản khỏi dfive_auth.".to_string(),
+        }),
+        Err(e) => Json(ApiMsg {
+            ok: false,
+            message: e,
+        }),
+    }
+}
+
+async fn api_admin_require_launcher(
+    State(st): State<WebAppState>,
+    Json(body): Json<AdminRequireLauncherBody>,
+) -> Json<ApiMsg> {
+    let _ = st.fx.bridge_set_require_launcher_auth(body.enabled).await;
+    Json(ApiMsg {
+        ok: true,
+        message: if body.enabled {
+            "Đã BẬT chế độ bắt buộc đăng nhập DFive Launcher mới được vào FXServer.".to_string()
+        } else {
+            "Đã TẮT chế độ bắt buộc DFive Launcher (cho phép kết nối tự do).".to_string()
+        },
+    })
+}
+
 /// Security guard: blocks all external IPs from accessing DFive Admin control routes.
 /// Only `127.0.0.1` / `::1` (local VPS) may control FXServer, console, CFG, or edit CMS.
 async fn localhost_only_guard(
@@ -313,7 +646,7 @@ async fn localhost_only_guard(
 }
 
 /// Spawns the built-in DFive Admin (txAdmin-style) Web Dashboard on http://0.0.0.0:40120
-/// with strict localhost-only protection on Admin routes and public read-only CMS endpoints.
+/// with strict localhost-only protection on Admin routes and public read-only CMS + Auth Relay endpoints.
 pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
     let state = WebAppState { fx: fx_state };
     tauri::async_runtime::spawn(async move {
@@ -322,7 +655,19 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
                 "/api/public/launcher-content",
                 get(api_public_launcher_content),
             )
-            .route("/api/public/media/:filename", get(api_public_media));
+            .route("/api/public/media/:filename", get(api_public_media))
+            .route("/api/public/auth/register", post(api_public_auth_register))
+            .route("/api/public/auth/login", post(api_public_auth_login))
+            .route("/api/public/auth/me", get(api_public_auth_me))
+            .route("/api/public/auth/logout", post(api_public_auth_logout))
+            .route(
+                "/api/public/auth/change-password",
+                post(api_public_auth_change_password),
+            )
+            .route(
+                "/api/public/auth/play-ticket",
+                post(api_public_auth_play_ticket),
+            );
 
         let admin_routes = Router::new()
             .route("/", get(index_html))
@@ -347,6 +692,17 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
             .route(
                 "/api/admin/launcher-cms/reset",
                 post(api_reset_launcher_cms),
+            )
+            .route("/api/admin/accounts", get(api_admin_list_accounts))
+            .route("/api/admin/accounts/ban", post(api_admin_ban_account))
+            .route(
+                "/api/admin/accounts/reset-password",
+                post(api_admin_reset_password),
+            )
+            .route("/api/admin/accounts/delete", post(api_admin_delete_account))
+            .route(
+                "/api/admin/accounts/require-launcher",
+                post(api_admin_require_launcher),
             )
             .layer(middleware::from_fn(localhost_only_guard));
 
@@ -766,6 +1122,13 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
     </span>
     <span class="nav-pill" style="background:rgba(255,122,24,.22);color:#ffd29d">CMS</span>
   </button>
+  <button class="nav-btn" data-tab="accounts" onclick="showTab('accounts',this)">
+    <span class="nav-btn-left">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6"/><path d="M23 11h-6"/></svg>
+      <span>Tài khoản</span>
+    </span>
+    <span class="nav-pill" id="navAccounts">SQL</span>
+  </button>
 
   <div class="side-footer">
     <div class="side-status-row">
@@ -1086,6 +1449,54 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
       <input id="cmsHiddenFile" type="file" accept="image/*" class="hidden" />
     </div>
   </section>
+
+  <!-- ACCOUNTS TAB -->
+  <section id="tab-accounts" class="hidden">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Quản lý Tài khoản DFive Launcher (SQL: dfive_auth)</div>
+          <div class="card-sub">Dữ liệu lưu trung gian qua DFive FXServer Manager xuống MySQL chính trên VPS (database riêng <code style="color:#ffd29d">dfive_auth</code>).</div>
+        </div>
+        <div class="row" style="gap:8px;align-items:center">
+          <input id="accSearch" class="inp" placeholder="Tìm username, email, IP..." style="width:230px" onkeydown="if(event.key==='Enter')loadAccounts()" />
+          <button class="btn sm" onclick="loadAccounts()">Làm mới</button>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(255,122,24,.08);border:1px solid rgba(255,122,24,.22);margin-bottom:16px">
+        <div>
+          <div style="font-size:13.5px;font-weight:700;color:#fff">Bảo vệ FXServer bằng DFive Launcher (Deep Sync)</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">Khi bật, người chơi bắt buộc đăng nhập tài khoản hợp lệ trên DFive Launcher mới được kết nối vào máy chủ FXServer.</div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700;color:#ffd29d;user-select:none">
+          <input id="chkRequireLauncher" type="checkbox" checked onchange="toggleRequireLauncherAuth(this.checked)" style="width:17px;height:17px;accent-color:#ff7a18;cursor:pointer" />
+          <span>Bắt buộc DFive Launcher</span>
+        </label>
+      </div>
+
+      <div id="accErrorBox" class="hidden" style="padding:12px 14px;border-radius:10px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);color:#fca5a5;font-size:12.5px;margin-bottom:14px"></div>
+
+      <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:13px">
+          <thead>
+            <tr style="border-bottom:1px solid var(--border);color:var(--muted);text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px">
+              <th style="padding:10px 8px">ID</th>
+              <th style="padding:10px 8px">Tài khoản</th>
+              <th style="padding:10px 8px">Email</th>
+              <th style="padding:10px 8px">Trạng thái</th>
+              <th style="padding:10px 8px">IP gần nhất</th>
+              <th style="padding:10px 8px">Đăng nhập cuối</th>
+              <th style="padding:10px 8px;text-align:right">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="accTableBody">
+            <tr><td colspan="7" style="padding:24px;text-align:center;color:var(--muted)">Đang tải danh sách tài khoản...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -1109,6 +1520,113 @@ function showTab(id,el){
   if(id==='resources') refresh();
   if(id==='console') refreshLogs();
   if(id==='cms') loadCms();
+  if(id==='accounts') loadAccounts();
+}
+function fmtTs(ts){
+  if(!ts) return '—';
+  try{
+    return new Date(ts * 1000).toLocaleString('vi-VN');
+  }catch(_){ return String(ts); }
+}
+async function loadAccounts(){
+  const q = (document.getElementById('accSearch')?.value || '').trim();
+  const tbody = document.getElementById('accTableBody');
+  const errBox = document.getElementById('accErrorBox');
+  if(errBox) errBox.classList.add('hidden');
+  try{
+    const url = '/api/admin/accounts' + (q ? ('?q=' + encodeURIComponent(q)) : '');
+    const r = await fetch(url).then(x=>x.json());
+    const chk = document.getElementById('chkRequireLauncher');
+    if(chk && typeof r.requireLauncherAuth === 'boolean') chk.checked = r.requireLauncherAuth;
+    if(!r.ok){
+      if(errBox){
+        errBox.textContent = r.message || 'Không thể kết nối MySQL dfive_auth.';
+        errBox.classList.remove('hidden');
+      }
+      if(tbody) tbody.innerHTML = '<tr><td colspan="7" style="padding:20px;text-align:center;color:#fca5a5">Chưa kết nối được MySQL (Kiểm tra chuỗi MySQL trong tab Bảo mật của DFive FXServer Manager).</td></tr>';
+      return;
+    }
+    const list = Array.isArray(r.accounts) ? r.accounts : [];
+    const pill = document.getElementById('navAccounts');
+    if(pill) pill.textContent = String(list.length);
+    if(!list.length){
+      tbody.innerHTML = '<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--muted)">Chưa có tài khoản nào đăng ký.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(u => {
+      const badge = u.isBanned
+        ? `<span style="display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(239,68,68,.18);color:#fca5a5;border:1px solid rgba(239,68,68,.35)">BỊ KHÓA</span>${u.banReason ? `<div style="font-size:11px;color:#fca5a5;margin-top:3px">${esc(u.banReason)}</div>` : ''}`
+        : `<span style="display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(34,197,94,.16);color:#86efac;border:1px solid rgba(34,197,94,.3)">HOẠT ĐỘNG</span>`;
+      const banBtn = u.isBanned
+        ? `<button class="btn sm success" onclick="adminBanAccount(${u.id}, false, '${esc(u.username)}')">Mở khóa</button>`
+        : `<button class="btn sm danger" onclick="adminBanAccount(${u.id}, true, '${esc(u.username)}')">Khóa</button>`;
+      return `<tr style="border-bottom:1px solid var(--border)">
+        <td style="padding:10px 8px;color:var(--dim);font-family:Consolas,monospace">#${u.id}</td>
+        <td style="padding:10px 8px;font-weight:700;color:#fff">${esc(u.username)}</td>
+        <td style="padding:10px 8px;color:var(--muted)">${esc(u.email || '—')}</td>
+        <td style="padding:10px 8px">${badge}</td>
+        <td style="padding:10px 8px;font-family:Consolas,monospace;font-size:12px;color:#cbd5e1">${esc(u.lastIp || '—')}</td>
+        <td style="padding:10px 8px;color:var(--muted);font-size:12px">${fmtTs(u.lastLogin)}</td>
+        <td style="padding:10px 8px;text-align:right">
+          <div style="display:inline-flex;gap:6px">
+            ${banBtn}
+            <button class="btn sm" onclick="adminResetPw(${u.id}, '${esc(u.username)}')">Đổi MK</button>
+            <button class="btn sm danger" onclick="adminDeleteAccount(${u.id}, '${esc(u.username)}')">Xóa</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }catch(e){
+    if(errBox){
+      errBox.textContent = 'Lỗi gọi API tài khoản: ' + e;
+      errBox.classList.remove('hidden');
+    }
+  }
+}
+async function toggleRequireLauncherAuth(enabled){
+  try{
+    const r = await fetch('/api/admin/accounts/require-launcher', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ enabled: !!enabled })
+    }).then(x=>x.json());
+    toast(r.message || 'Đã cập nhật cấu hình bảo vệ.', !r.ok);
+  }catch(e){ toast('Lỗi cập nhật: ' + e, true); }
+}
+async function adminBanAccount(accountId, banned, username){
+  let reason = '';
+  if(banned){
+    const inp = prompt('Nhập lý do khóa tài khoản "' + username + '" (để trống nếu mặc định):', 'Vi phạm nội quy máy chủ DFive');
+    if(inp === null) return;
+    reason = inp.trim();
+  }
+  const r = await fetch('/api/admin/accounts/ban', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ accountId, banned, reason })
+  }).then(x=>x.json());
+  toast(r.message || 'Đã cập nhật', !r.ok);
+  loadAccounts();
+}
+async function adminResetPw(accountId, username){
+  const newPassword = prompt('Nhập mật khẩu mới cho tài khoản "' + username + '" (tối thiểu 6 ký tự):');
+  if(!newPassword) return;
+  const r = await fetch('/api/admin/accounts/reset-password', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ accountId, newPassword })
+  }).then(x=>x.json());
+  toast(r.message || 'Đã đặt lại mật khẩu', !r.ok);
+}
+async function adminDeleteAccount(accountId, username){
+  if(!confirm('Xóa vĩnh viễn tài khoản "' + username + '" khỏi dfive_auth?')) return;
+  const r = await fetch('/api/admin/accounts/delete', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ accountId })
+  }).then(x=>x.json());
+  toast(r.message || 'Đã xóa tài khoản', !r.ok);
+  loadAccounts();
 }
 function syncCmsPreviews(){
   const setPrev = (inpId, imgId) => {

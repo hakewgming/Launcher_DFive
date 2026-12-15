@@ -1,4 +1,5 @@
 mod admin_config;
+mod auth_db;
 mod fxserver;
 mod launcher_cms;
 mod recipe_deployer;
