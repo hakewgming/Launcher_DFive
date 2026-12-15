@@ -115,13 +115,12 @@ impl FxServerState {
         )
     }
 
-    pub async fn bridge_allow_ip(&self, ip: &str, username: &str, ttl_secs: u64) {
-        let _ = self
-            .bridge_post(
-                "/allow-ip",
-                serde_json::json!({ "ip": ip, "username": username, "ttl": ttl_secs }),
-            )
-            .await;
+    pub async fn bridge_allow_ip(&self, ip: &str, username: &str, ttl_secs: u64) -> bool {
+        self.bridge_post(
+            "/allow-ip",
+            serde_json::json!({ "ip": ip, "username": username, "ttl": ttl_secs }),
+        )
+        .await
     }
 
     pub async fn bridge_revoke_ip(&self, ip: &str) {

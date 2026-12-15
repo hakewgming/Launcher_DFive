@@ -497,8 +497,7 @@ async fn api_public_auth_play_ticket(
             let bridge_ok = st
                 .fx
                 .bridge_allow_ip(&ticket.ip, &ticket.username, 300)
-                .await
-                .is_ok();
+                .await;
             Json(serde_json::json!({
                 "ok": true,
                 "ticket": ticket,
