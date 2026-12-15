@@ -2,7 +2,6 @@ import {
   Download,
   Loader2,
   Play,
-  RefreshCw,
   Settings2,
   Users,
   Zap,
@@ -22,14 +21,12 @@ interface HeroSectionProps {
   updateProgress: UpdateProgress;
   isLaunching: boolean;
   hasUpdateAvailable: boolean;
-  isCheckingUpdate: boolean;
   wordmarkLogoUrl?: string;
   playButtonText?: string;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   onPlay: () => void;
   onUpdateNow: () => void;
-  onManualCheckUpdate: () => void;
   onOpenSettings: () => void;
 }
 
@@ -40,14 +37,12 @@ export function HeroSection({
   updateProgress,
   isLaunching,
   hasUpdateAvailable,
-  isCheckingUpdate,
   wordmarkLogoUrl,
   playButtonText,
   maintenanceMode = false,
   maintenanceMessage,
   onPlay,
   onUpdateNow,
-  onManualCheckUpdate,
   onOpenSettings,
 }: HeroSectionProps) {
   const t = getTranslations(language);
@@ -160,32 +155,6 @@ export function HeroSection({
                 <span>{playButtonText || t.hero.playNow}</span>
               </>
             )}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="secondary-pill-btn glass-pill"
-          onClick={onManualCheckUpdate}
-          disabled={isCheckingUpdate || isUpdating}
-          title={
-            language === "vi"
-              ? "Kiểm tra bản cập nhật mới"
-              : "Check for updates"
-          }
-        >
-          <RefreshCw
-            size={16}
-            className={isCheckingUpdate ? "spin" : undefined}
-          />
-          <span>
-            {isCheckingUpdate
-              ? language === "vi"
-                ? "Đang kiểm tra..."
-                : "Checking..."
-              : language === "vi"
-                ? "Kiểm tra cập nhật"
-                : "Check Updates"}
           </span>
         </button>
 

@@ -245,6 +245,32 @@ export default function App() {
     };
   }, []);
 
+  // Single lightweight version comparison against GitHub Release (NO auto-download, NO timer, NO popup).
+  // If a newer release exists, switches the main Play button to the white "CẬP NHẬT" button for manual update.
+  useEffect(() => {
+    if (!bootReady) return;
+    let active = true;
+    void checkAppSelfUpdate("hakewgming/Launcher_DFive", "v1.0.0-latest")
+      .then((upd) => {
+        if (!active) return;
+        if (upd?.updateAvailable) {
+          setPendingAppUpdate({
+            latestSha: upd.latestSha,
+            downloadUrl: upd.downloadUrl,
+            apiAssetUrl: upd.apiAssetUrl,
+          });
+        } else {
+          setPendingAppUpdate(null);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable — keep Play button in default orange state
+      });
+    return () => {
+      active = false;
+    };
+  }, [bootReady]);
+
   // Sync live Launcher CMS (VPS IP, Port, logos, images, text, news, notifications)
   // from GitHub Raw HTTPS (for all internet players) + local DFive Admin (for VPS testing)
   useEffect(() => {
@@ -659,7 +685,6 @@ export default function App() {
         updateProgress={updateProgress}
         isLaunching={isLaunching}
         hasUpdateAvailable={Boolean(pendingAppUpdate)}
-        isCheckingUpdate={isCheckingUpdate}
         wordmarkLogoUrl={cms.wordmarkLogoUrl}
         playButtonText={
           settings.language === "vi"
@@ -674,7 +699,6 @@ export default function App() {
         }
         onPlay={() => void handlePlay()}
         onUpdateNow={() => void handleApplyManualUpdate()}
-        onManualCheckUpdate={() => void handleManualCheckUpdate()}
         onOpenSettings={() => setActiveTab("settings")}
       />
 
