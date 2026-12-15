@@ -1263,7 +1263,20 @@ pub async fn deploy_recipe(
     }
 
     let cfg_raw = fs::read_to_string(&cfg_path).map_err(|e| e.to_string())?;
-    let cfg_final = interpolate_vars(&cfg_raw, &vars);
+    let mut cfg_final = interpolate_vars(&cfg_raw, &vars);
+    // Enforce DFive standalone isolation: hide server completely from official FiveM master list
+    if cfg_final.contains("#sv_master1 \"\"") {
+        cfg_final = cfg_final.replace("#sv_master1 \"\"", "sv_master1 \"\"");
+    } else if cfg_final.contains("# sv_master1 \"\"") {
+        cfg_final = cfg_final.replace("# sv_master1 \"\"", "sv_master1 \"\"");
+    } else if !cfg_final
+        .lines()
+        .any(|l| l.trim().starts_with("sv_master1"))
+    {
+        cfg_final.push_str(
+            "\n# DFive Private Standalone Launcher — ẩn hoàn toàn khỏi danh sách server FiveM gốc\nsv_master1 \"\"\n",
+        );
+    }
     fs::write(&cfg_path, cfg_final).map_err(|e| e.to_string())?;
 
     // Verify resources/ contains actual scripts
