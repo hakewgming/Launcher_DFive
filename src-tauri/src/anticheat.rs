@@ -60,6 +60,25 @@ const SUSPICIOUS_PROCESSES: &[(&str, &str)] = &[
     ("scylla", "Scylla memory dumper"),
     ("dnspy", "dnSpy debugger"),
     ("fiddler", "Fiddler traffic interceptor"),
+    // FiveM Resource Dumpers, Stream Rippers & Network Sniffers
+    ("fivem-dumper", "FiveM Resource Dumper"),
+    ("fivemdumper", "FiveM Resource Dumper"),
+    ("resourcedumper", "FiveM Resource Dumper"),
+    ("cfxdumper", "Cfx.re Resource Dumper"),
+    ("luadumper", "Lua Script Dumper"),
+    ("streamsdumper", "FiveM Stream/Asset Dumper"),
+    ("netdumper", "Network Resource Dumper"),
+    ("dump5", "Dump5 FiveM Dumper"),
+    ("ninjaripper", "Ninja Ripper 3D/Asset Extractor"),
+    ("renderdoc", "RenderDoc GPU/Asset Capture"),
+    ("openiv", "OpenIV RPF Extractor"),
+    ("codewalker", "CodeWalker RPF/Map Extractor"),
+    ("wireshark", "Wireshark packet sniffer"),
+    ("charles", "Charles Proxy traffic dumper"),
+    ("mitmproxy", "mitmproxy traffic interceptor"),
+    ("burpsuite", "Burp Suite proxy interceptor"),
+    ("hxd", "HxD hex memory/file editor"),
+    ("pe-bear", "PE-bear binary inspector"),
 ];
 
 /// Restricted mod loaders, script hooks, silent-aim / no-recoil / wallhack packs in game/client directories.

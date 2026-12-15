@@ -124,6 +124,12 @@ local function punishPlayer(src, category, reason, severity)
     end
 end
 
+DFiveACServer = {
+    PunishPlayer = punishPlayer,
+    IsBypassed = isBypassed,
+    SendDiscordLog = sendDiscordLog,
+}
+
 local function checkRateLimit(bucket, src, cfg)
     local now = os.time()
     local entry = bucket[src]

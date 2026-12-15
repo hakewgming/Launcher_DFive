@@ -170,3 +170,19 @@ DFiveAC.ClientChecks = {
     AntiNuiDevTools = true,
     MaxWeaponDamageModifier = 1.5,
 }
+
+-- Anti-Dump protection for server script source files
+DFiveAC.AntiDump = {
+    -- Stream protected client scripts dynamically from server memory (never declared in fxmanifest.lua)
+    EnableDynamicLoader = true,
+    -- Server-only relative paths inside this resource to deliver once per session via XOR stream
+    ProtectedClientFiles = {
+        "protected_client/example_protected.lua",
+    },
+    -- Heartbeat watchdog detects cheaters who stop/freeze dfive_anticheat to dump resources
+    EnableHeartbeat = true,
+    HeartbeatIntervalSec = 15,
+    HeartbeatMaxMissed = 2,
+    -- Punish players who open Chromium NUI DevTools to inspect/dump HTML/JS/CSS
+    EnableNuiDevToolsTrap = true,
+}

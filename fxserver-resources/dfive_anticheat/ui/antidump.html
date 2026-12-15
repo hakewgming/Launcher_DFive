@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DFive Anti-Dump Guard</title>
+</head>
+<body style="display:none;">
+  <script>
+    (function () {
+      let triggered = false;
+      function notifyDevTools() {
+        if (triggered) return;
+        triggered = true;
+        fetch(`https://${GetParentResourceName()}/dfive_ac_devtools`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ detected: true })
+        }).catch(() => {});
+      }
+
+      // Getter trap triggers when Chromium DevTools inspects console object
+      const probe = new Image();
+      Object.defineProperty(probe, "id", {
+        get: function () {
+          notifyDevTools();
+          return "dfive-ac";
+        }
+      });
+
+      setInterval(function () {
+        if (triggered) return;
+        console.log(probe);
+        console.clear();
+      }, 2500);
+    })();
+  </script>
+</body>
+</html>
