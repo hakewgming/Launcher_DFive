@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Minus, Wifi, WifiOff, X } from "lucide-react";
+import { Bell, LogOut, Minus, User, Wifi, WifiOff, X } from "lucide-react";
 import type {
   Language,
   NotificationItem,
@@ -12,6 +12,8 @@ interface TopBarProps {
   language: Language;
   serverStatus: ServerStatus;
   notifications: NotificationItem[];
+  username?: string;
+  onLogout?: () => void;
   onToggleLanguage: () => void;
   onMarkNotificationsRead: () => void;
 }
@@ -20,6 +22,8 @@ export function TopBar({
   language,
   serverStatus,
   notifications,
+  username,
+  onLogout,
   onToggleLanguage,
   onMarkNotificationsRead,
 }: TopBarProps) {
@@ -41,6 +45,20 @@ export function TopBar({
           </span>
         </div>
 
+        {username && (
+          <div
+            className="status-chip"
+            style={{
+              background: "rgba(255, 122, 24, 0.14)",
+              borderColor: "rgba(255, 122, 24, 0.35)",
+              color: "#ffd29d",
+            }}
+          >
+            <User size={13} />
+            <span>{username}</span>
+          </div>
+        )}
+
         <button
           type="button"
           className="lang-btn"
@@ -59,6 +77,18 @@ export function TopBar({
           <Bell size={16} />
           {unreadCount > 0 && <span className="unread-dot" />}
         </button>
+
+        {username && onLogout && (
+          <button
+            type="button"
+            className="icon-circle-btn danger"
+            onClick={onLogout}
+            title={language === "vi" ? "Đăng xuất tài khoản" : "Sign out"}
+            aria-label="Logout"
+          >
+            <LogOut size={15} />
+          </button>
+        )}
       </div>
 
       <div className="top-pill-group glass-pill">

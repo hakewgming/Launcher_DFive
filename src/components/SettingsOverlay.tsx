@@ -2,16 +2,20 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   FolderOpen,
+  KeyRound,
+  LogOut,
   Monitor,
   Save,
   Search,
   Trash2,
+  UserCheck,
   Volume2,
   VolumeX,
   X,
   XCircle,
 } from "lucide-react";
 import { getTranslations } from "@/i18n/translations";
+import type { AuthUserInfo } from "@/services/launcherAuthClient";
 import {
   detectGtaPath,
   pickFolderDialog,
@@ -26,6 +30,12 @@ import type {
 interface SettingsOverlayProps {
   language: Language;
   settings: LauncherSettings;
+  authUser?: AuthUserInfo | null;
+  onChangePassword?: (
+    oldPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; message: string }>;
+  onLogout?: () => void;
   onSave: (next: LauncherSettings) => void;
   onLivePreviewAudio?: (volume: number, muted: boolean) => void;
   onLivePreviewWindowMode?: (mode: WindowDisplayMode) => void;
@@ -42,6 +52,9 @@ interface SettingsOverlayProps {
 export function SettingsOverlay({
   language,
   settings,
+  authUser,
+  onChangePassword,
+  onLogout,
   onSave,
   onLivePreviewAudio,
   onLivePreviewWindowMode,
@@ -52,6 +65,52 @@ export function SettingsOverlay({
   const t = getTranslations(language);
   const [draft, setDraft] = useState<LauncherSettings>(settings);
   const [gtaValid, setGtaValid] = useState<boolean>(false);
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [changingPw, setChangingPw] = useState(false);
+
+  const handlePasswordSubmit = async () => {
+    if (!onChangePassword) return;
+    if (!oldPw || !newPw) {
+      onToast(
+        language === "vi"
+          ? "Vui lòng nhập mật khẩu cũ và mật khẩu mới."
+          : "Please enter current and new password."
+      );
+      return;
+    }
+    if (newPw.length < 6) {
+      onToast(
+        language === "vi"
+          ? "Mật khẩu mới phải có ít nhất 6 ký tự."
+          : "New password must be at least 6 characters."
+      );
+      return;
+    }
+    if (newPw !== confirmPw) {
+      onToast(
+        language === "vi"
+          ? "Mật khẩu mới nhập lại không khớp."
+          : "Confirm password does not match."
+      );
+      return;
+    }
+    setChangingPw(true);
+    try {
+      const res = await onChangePassword(oldPw, newPw);
+      onToast(res.message);
+      if (res.ok) {
+        setOldPw("");
+        setNewPw("");
+        setConfirmPw("");
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setChangingPw(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -326,6 +385,127 @@ export function SettingsOverlay({
               />
             </div>
           </div>
+
+          {authUser && (
+            <div
+              className="toggle-card"
+              style={{
+                flexDirection: "column",
+                alignItems: "stretch",
+                gap: 12,
+                border: "1px solid rgba(255, 122, 24, 0.28)",
+                background: "rgba(255, 122, 24, 0.06)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 7,
+                      fontWeight: 700,
+                      color: "#fff",
+                    }}
+                  >
+                    <UserCheck size={15} color="#ffb347" />
+                    {language === "vi"
+                      ? `Tài khoản DFive: ${authUser.username}`
+                      : `DFive Account: ${authUser.username}`}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "var(--text-muted)",
+                      marginTop: 2,
+                    }}
+                  >
+                    {authUser.email
+                      ? authUser.email
+                      : language === "vi"
+                        ? "Đổi mật khẩu trực tiếp hoặc đăng xuất khỏi thiết bị này."
+                        : "Change your password or sign out on this device."}
+                  </div>
+                </div>
+                {onLogout && (
+                  <button
+                    type="button"
+                    className="glass-btn"
+                    style={{
+                      borderColor: "rgba(239, 68, 68, 0.35)",
+                      color: "#fca5a5",
+                    }}
+                    onClick={onLogout}
+                  >
+                    <LogOut size={14} />
+                    <span>{language === "vi" ? "Đăng xuất" : "Sign Out"}</span>
+                  </button>
+                )}
+              </div>
+
+              {onChangePassword && (
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr 1fr auto",
+                    gap: 8,
+                    alignItems: "center",
+                  }}
+                >
+                  <input
+                    type="password"
+                    className="glass-input"
+                    value={oldPw}
+                    onChange={(e) => setOldPw(e.target.value)}
+                    placeholder={
+                      language === "vi" ? "Mật khẩu cũ" : "Current password"
+                    }
+                  />
+                  <input
+                    type="password"
+                    className="glass-input"
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    placeholder={
+                      language === "vi" ? "Mật khẩu mới" : "New password"
+                    }
+                  />
+                  <input
+                    type="password"
+                    className="glass-input"
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    placeholder={
+                      language === "vi" ? "Nhập lại MK mới" : "Confirm new"
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="glass-btn primary"
+                    disabled={changingPw}
+                    onClick={() => void handlePasswordSubmit()}
+                  >
+                    <KeyRound size={14} />
+                    <span>
+                      {changingPw
+                        ? "..."
+                        : language === "vi"
+                          ? "Đổi MK"
+                          : "Update"}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="toggle-card">
             <div>

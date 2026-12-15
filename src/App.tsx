@@ -7,6 +7,15 @@ import {
   type LauncherCmsConfig,
 } from "@/services/launcherCmsClient";
 import {
+  authChangePassword,
+  authLogout,
+  authMe,
+  authRequestPlayTicket,
+  clearAuthToken,
+  getSavedAuthToken,
+  type AuthUserInfo,
+} from "@/services/launcherAuthClient";
+import {
   applyWindowDisplayMode,
   bootstrapWorkspace,
   checkAppSelfUpdate,
@@ -34,6 +43,7 @@ import type {
   WindowDisplayMode,
 } from "@/types/launcher";
 import { AntiCheatConsole } from "@/components/AntiCheatConsole";
+import { AuthScreen } from "@/components/AuthScreen";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
@@ -76,12 +86,49 @@ export default function App() {
   const [isLaunching, setIsLaunching] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [authToken, setAuthToken] = useState<string>(() => getSavedAuthToken());
+  const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
 
   const bgmRef = useRef<HTMLAudioElement | null>(null);
   const sfxRef = useRef<HTMLAudioElement | null>(null);
 
   const t = getTranslations(settings.language);
   const adminCmsBaseUrl = `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`;
+
+  // Auto-validate saved 30-day session token against VPS DFive FXServer Manager
+  useEffect(() => {
+    if (!bootReady) return;
+    let active = true;
+    const saved = getSavedAuthToken();
+    if (!saved) {
+      setAuthUser(null);
+      setAuthChecked(true);
+      return;
+    }
+    void authMe(adminCmsBaseUrl, saved)
+      .then((res) => {
+        if (!active) return;
+        if (res.ok && res.user) {
+          setAuthToken(saved);
+          setAuthUser(res.user);
+        } else {
+          clearAuthToken();
+          setAuthToken("");
+          setAuthUser(null);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bootReady, adminCmsBaseUrl]);
 
   const applyBgmState = useCallback((volumePct: number, muted: boolean) => {
     const audio = bgmRef.current;
@@ -371,8 +418,40 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    await authLogout(adminCmsBaseUrl, authToken);
+    setAuthToken("");
+    setAuthUser(null);
+    setActiveTab("home");
+    showToast(
+      settings.language === "vi"
+        ? "Đã đăng xuất tài khoản DFive."
+        : "Signed out of your DFive account."
+    );
+  };
+
+  const handleChangePassword = async (
+    oldPassword: string,
+    newPassword: string
+  ) => {
+    return authChangePassword(
+      adminCmsBaseUrl,
+      authToken,
+      oldPassword,
+      newPassword
+    );
+  };
+
   const handlePlay = async () => {
     playClickSfx();
+    if (!authUser || !authToken) {
+      showToast(
+        settings.language === "vi"
+          ? "Vui lòng đăng nhập tài khoản DFive trước khi vào game."
+          : "Please sign in with your DFive account before playing."
+      );
+      return;
+    }
     if (cms.maintenanceMode) {
       showToast(
         settings.language === "vi"
@@ -408,11 +487,29 @@ export default function App() {
         return;
       }
 
+      // Request short-lived Play Ticket from DFive FXServer Manager -> whitelists player IP in FXServer dfive_bridge
+      const ticketRes = await authRequestPlayTicket(adminCmsBaseUrl, authToken);
+      if (!ticketRes.ok) {
+        showToast(
+          ticketRes.message ||
+            "Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa."
+        );
+        if (
+          (ticketRes.message || "").includes("hết hạn") ||
+          (ticketRes.message || "").includes("khóa")
+        ) {
+          clearAuthToken();
+          setAuthToken("");
+          setAuthUser(null);
+        }
+        return;
+      }
+
       void startAntiCheatWatchdog();
       void updateDiscordPresence(
         settings.discordRpcEnabled,
         `Đang chơi ${cms.serverName || LAUNCHER_CONFIG.mainServer.name}`,
-        "Direct Connect"
+        `DFive • ${authUser.username}`
       );
       const result = await launchGame({
         gtaPath: settings.gtaPath,
@@ -432,15 +529,43 @@ export default function App() {
     }
   };
 
-  if (!bootReady) {
+  if (!bootReady || !authChecked) {
     return (
       <StartupSplash
-        statusText={bootStatus}
-        progress={bootProgress}
+        statusText={
+          !bootReady
+            ? bootStatus
+            : settings.language === "vi"
+              ? "Đang kiểm tra phiên đăng nhập DFive..."
+              : "Verifying DFive session..."
+        }
+        progress={!bootReady ? bootProgress : 95}
         subText={bootSub}
         iconLogoUrl={cms.iconLogoUrl}
         wordmarkLogoUrl={cms.wordmarkLogoUrl}
         splashBackgroundUrl={cms.splashBackgroundUrl}
+      />
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <AuthScreen
+        language={settings.language}
+        adminBaseUrl={adminCmsBaseUrl}
+        brandName={cms.brandName || "DFive"}
+        iconLogoUrl={cms.iconLogoUrl}
+        wordmarkLogoUrl={cms.wordmarkLogoUrl}
+        backgroundUrl={cms.splashBackgroundUrl}
+        onAuthenticated={(token, user) => {
+          setAuthToken(token);
+          setAuthUser(user);
+          showToast(
+            settings.language === "vi"
+              ? `Chào mừng ${user.username} đến với ${cms.brandName || "DFive"}!`
+              : `Welcome back, ${user.username}!`
+          );
+        }}
       />
     );
   }
@@ -488,6 +613,8 @@ export default function App() {
         language={settings.language}
         serverStatus={serverStatus}
         notifications={notifications}
+        username={authUser.username}
+        onLogout={() => void handleLogout()}
         onToggleLanguage={() => void handleToggleLanguage()}
         onMarkNotificationsRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
@@ -556,6 +683,9 @@ export default function App() {
         <SettingsOverlay
           language={settings.language}
           settings={settings}
+          authUser={authUser}
+          onChangePassword={handleChangePassword}
+          onLogout={() => void handleLogout()}
           onSave={(next) => void handleSaveSettings(next)}
           onLivePreviewAudio={(vol, muted) => applyBgmState(vol, muted)}
           onLivePreviewWindowMode={(mode: WindowDisplayMode) =>
