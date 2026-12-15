@@ -517,6 +517,8 @@ export default function App() {
         serverHost: cms.serverHost || LAUNCHER_CONFIG.mainServer.host,
         serverPort: cms.serverPort || LAUNCHER_CONFIG.mainServer.port,
         launchArgs: settings.launchArgs,
+        username: authUser.username,
+        authToken,
       });
       showToast(result);
     } catch (err) {
