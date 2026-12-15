@@ -42,7 +42,6 @@ import type {
   UpdateProgress,
   WindowDisplayMode,
 } from "@/types/launcher";
-import { AntiCheatConsole } from "@/components/AntiCheatConsole";
 import { AuthScreen } from "@/components/AuthScreen";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
@@ -340,19 +339,35 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeTab]);
 
-  // Listen for critical runtime anti-cheat violations from watchdog
+  const reportAntiCheatToAdmin = useCallback(
+    (level: string, category: string, message: string) => {
+      void fetch(`${adminCmsBaseUrl}/api/public/anticheat/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: authUser?.username || "guest",
+          level,
+          category,
+          message,
+        }),
+      }).catch(() => {});
+    },
+    [adminCmsBaseUrl, authUser?.username]
+  );
+
+  // Listen for critical runtime anti-cheat violations from watchdog (silent background protection -> reports to DFive Admin)
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void listenAntiCheatViolations((entry) => {
       showToast(`🛡️ Anti-Cheat: ${entry.message}`);
-      setActiveTab("anticheat");
+      reportAntiCheatToAdmin(entry.level, entry.category, entry.message);
     }).then((fn) => {
       unlisten = fn;
     });
     return () => {
       if (unlisten) unlisten();
     };
-  }, [showToast]);
+  }, [showToast, reportAntiCheatToAdmin]);
 
   const activeFeedItem = useMemo(
     () =>
@@ -483,7 +498,7 @@ export default function App() {
       );
       if (acScan.blocked) {
         showToast(`🛡️ ${acScan.summary}`);
-        setActiveTab("anticheat");
+        reportAntiCheatToAdmin("CRITICAL", "SCAN", acScan.summary);
         return;
       }
 
@@ -668,16 +683,6 @@ export default function App() {
             setActiveTab("home");
           }}
           onTriggerUpdateCheck={() => void handleCheckUpdateOnly()}
-        />
-      )}
-
-      {activeTab === "anticheat" && (
-        <AntiCheatConsole
-          language={settings.language}
-          gtaPath={settings.gtaPath}
-          clientPath={settings.clientPath}
-          onClose={() => setActiveTab("home")}
-          onToast={showToast}
         />
       )}
 
