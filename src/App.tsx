@@ -42,11 +42,11 @@ import type {
   WindowDisplayMode,
 } from "@/types/launcher";
 import { AuthScreen } from "@/components/AuthScreen";
+import { BootSequence } from "@/components/BootSequence";
 import { FeedStack } from "@/components/FeedStack";
 import { HeroSection } from "@/components/HeroSection";
 import { LeftRail } from "@/components/LeftRail";
 import { SettingsOverlay } from "@/components/SettingsOverlay";
-import { StartupSplash } from "@/components/StartupSplash";
 import { TopBar } from "@/components/TopBar";
 import { UpdatesOverlay } from "@/components/UpdatesOverlay";
 
@@ -62,8 +62,7 @@ export default function App() {
   );
   const [bootReady, setBootReady] = useState(false);
   const [bootProgress, setBootProgress] = useState(12);
-  const [bootStatus, setBootStatus] = useState("Đang khởi tạo DFive Launcher...");
-  const [bootSub] = useState("Dual Fate Roleplay • v1.0.0");
+  const [bootOverlayVisible, setBootOverlayVisible] = useState(true);
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [activeFeedId, setActiveFeedId] = useState<string>(
@@ -200,18 +199,16 @@ export default function App() {
     }, 4200);
   }, []);
 
-  // Startup Splash Sequence: init workspace -> load settings/GTA5 -> enter launcher (NO auto update check)
+  // Real startup tasks running in parallel while BootSequence plays (workspace -> settings/GTA V -> triggers auth + version check)
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
       try {
-        setBootProgress(25);
-        setBootStatus("Đang khởi tạo hệ thống DFive...");
+        setBootProgress(20);
         await bootstrapWorkspace();
 
-        setBootProgress(65);
-        setBootStatus("Đang kiểm tra cấu hình & GTA V...");
+        if (!cancelled) setBootProgress(50);
         const loaded = { ...DEFAULT_SETTINGS, ...(await loadSettings()) };
         if (!loaded.gtaPath) {
           const detected = await detectGtaPath();
@@ -223,20 +220,14 @@ export default function App() {
         if (!cancelled) {
           setSettings(loaded);
           void applyWindowDisplayMode(loaded.windowMode ?? "fullscreen");
-        }
-
-        if (!cancelled) {
-          setBootProgress(100);
-          setBootStatus(
-            loaded.language === "en"
-              ? "DFive Launcher is ready!"
-              : "DFive Launcher đã sẵn sàng!"
-          );
-          await new Promise((r) => window.setTimeout(r, 320));
-          if (!cancelled) setBootReady(true);
+          setBootProgress(78);
+          setBootReady(true);
         }
       } catch {
-        if (!cancelled) setBootReady(true);
+        if (!cancelled) {
+          setBootProgress(78);
+          setBootReady(true);
+        }
       }
     })();
 
@@ -593,53 +584,37 @@ export default function App() {
     }
   };
 
-  if (!bootReady || !authChecked) {
-    return (
-      <StartupSplash
-        statusText={
-          !bootReady
-            ? bootStatus
-            : settings.language === "vi"
-              ? "Đang kiểm tra phiên đăng nhập DFive..."
-              : "Verifying DFive session..."
-        }
-        progress={!bootReady ? bootProgress : 95}
-        subText={bootSub}
-        iconLogoUrl={cms.iconLogoUrl}
-        wordmarkLogoUrl={cms.wordmarkLogoUrl}
-        splashBackgroundUrl={cms.splashBackgroundUrl}
-      />
-    );
-  }
-
-  if (!authUser) {
-    return (
-      <AuthScreen
-        language={settings.language}
-        adminBaseUrl={adminCmsBaseUrl}
-        brandName={cms.brandName || "DFive"}
-        iconLogoUrl={cms.iconLogoUrl}
-        wordmarkLogoUrl={cms.wordmarkLogoUrl}
-        backgroundUrl={cms.splashBackgroundUrl}
-        onAuthenticated={(token, user) => {
-          setAuthToken(token);
-          setAuthUser(user);
-          showToast(
-            settings.language === "vi"
-              ? `Chào mừng ${user.username} đến với ${cms.brandName || "DFive"}!`
-              : `Welcome back, ${user.username}!`
-          );
-        }}
-      />
-    );
-  }
+  const bootTasksDone = bootReady && authChecked;
+  const effectiveBootProgress = bootTasksDone ? 100 : bootProgress;
 
   const isMainVideoActive =
     activeFeedItem?.category === "server" ||
     activeFeedItem?.id === cms.feedItems[0]?.id;
 
   return (
-    <main className="launcher-shell">
+    <>
+      {bootTasksDone && !authUser && (
+        <AuthScreen
+          language={settings.language}
+          adminBaseUrl={adminCmsBaseUrl}
+          brandName={cms.brandName || "DFive"}
+          iconLogoUrl={cms.iconLogoUrl}
+          wordmarkLogoUrl={cms.wordmarkLogoUrl}
+          backgroundUrl={cms.splashBackgroundUrl}
+          onAuthenticated={(token, user) => {
+            setAuthToken(token);
+            setAuthUser(user);
+            showToast(
+              settings.language === "vi"
+                ? `Chào mừng ${user.username} đến với ${cms.brandName || "DFive"}!`
+                : `Welcome back, ${user.username}!`
+            );
+          }}
+        />
+      )}
+
+      {bootTasksDone && authUser && (
+        <main className="launcher-shell">
       {/* Main card: seamless looping video; other news/event cards: crossfade to their artwork */}
       <div className="hero-backdrop" aria-hidden="true">
         <video
@@ -766,7 +741,17 @@ export default function App() {
         />
       )}
 
-      {toast && <div className="toast-banner">{toast}</div>}
-    </main>
+          {toast && <div className="toast-banner">{toast}</div>}
+        </main>
+      )}
+
+      {bootOverlayVisible && (
+        <BootSequence
+          realProgress={effectiveBootProgress}
+          bootTasksDone={bootTasksDone}
+          onFinished={() => setBootOverlayVisible(false)}
+        />
+      )}
+    </>
   );
 }
