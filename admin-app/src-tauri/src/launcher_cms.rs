@@ -43,6 +43,54 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CmsDiscordRpcConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub app_id: String,
+    #[serde(default)]
+    pub details: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub large_image_key: String,
+    #[serde(default)]
+    pub large_image_text: String,
+    #[serde(default)]
+    pub small_image_key: String,
+    #[serde(default)]
+    pub small_image_text: String,
+    #[serde(default)]
+    pub button1_label: String,
+    #[serde(default)]
+    pub button1_url: String,
+    #[serde(default)]
+    pub button2_label: String,
+    #[serde(default)]
+    pub button2_url: String,
+}
+
+impl Default for CmsDiscordRpcConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            app_id: String::new(),
+            details: "{serverName}".to_string(),
+            state: "{players}/{maxPlayers} đang chơi • DFive Launcher".to_string(),
+            large_image_key: "dfive_logo".to_string(),
+            large_image_text: "Dual Fate Roleplay • DFive".to_string(),
+            small_image_key: String::new(),
+            small_image_text: "DFive Launcher".to_string(),
+            button1_label: "Tham gia Discord".to_string(),
+            button1_url: "https://discord.gg/dfive".to_string(),
+            button2_label: "Trang chủ".to_string(),
+            button2_url: "https://dfive.vn".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LauncherCmsConfig {
     pub brand_name: String,
     pub full_name: String,
@@ -64,6 +112,8 @@ pub struct LauncherCmsConfig {
     pub maintenance_message_vi: String,
     #[serde(default)]
     pub maintenance_message_en: String,
+    #[serde(default)]
+    pub discord_rpc: CmsDiscordRpcConfig,
     pub feed_items: Vec<CmsHeroFeedItem>,
     pub notifications: Vec<CmsNotificationItem>,
     #[serde(default)]
@@ -92,6 +142,7 @@ impl Default for LauncherCmsConfig {
                 "Server đang bảo trì định kỳ. Vui lòng quay lại sau ít phút!".to_string(),
             maintenance_message_en:
                 "Server is currently under maintenance. Please check back shortly!".to_string(),
+            discord_rpc: CmsDiscordRpcConfig::default(),
             feed_items: vec![
                 CmsHeroFeedItem {
                     id: "main-server".to_string(),

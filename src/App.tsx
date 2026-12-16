@@ -269,25 +269,68 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [bootReady, cms.serverHost, cms.serverPort]);
 
-  // Sync Discord Rich Presence
+  const buildDiscordPayload = useCallback(
+    (overrideDetails?: string, overrideState?: string) => {
+      const rpc = cms.discordRpc;
+      const serverName = cms.serverName || LAUNCHER_CONFIG.mainServer.name;
+      const username = authUser?.username || "Player";
+      const players = String(serverStatus.players ?? 0);
+      const maxPlayers = String(
+        serverStatus.maxPlayers || cms.maxPlayers || LAUNCHER_CONFIG.mainServer.maxPlayers
+      );
+      const formatTpl = (tpl: string) =>
+        tpl
+          .replace(/\{serverName\}/g, serverName)
+          .replace(/\{players\}/g, players)
+          .replace(/\{maxPlayers\}/g, maxPlayers)
+          .replace(/\{username\}/g, username);
+
+      const defaultState = serverStatus.online
+        ? formatTpl(
+            rpc.state || "{players}/{maxPlayers} đang chơi • DFive Launcher"
+          )
+        : `${cms.brandName || "DFive"} Launcher • Sẵn sàng`;
+
+      return {
+        enabled: Boolean(settings.discordRpcEnabled && rpc.enabled),
+        appId: (rpc.appId || LAUNCHER_CONFIG.discord.appId || "").trim(),
+        details: overrideDetails ?? formatTpl(rpc.details || "{serverName}"),
+        presenceState: overrideState ?? defaultState,
+        largeImageKey: rpc.largeImageKey || "dfive_logo",
+        largeImageText: formatTpl(
+          rpc.largeImageText || `${serverName} • DFive`
+        ),
+        smallImageKey: rpc.smallImageKey || "",
+        smallImageText: formatTpl(rpc.smallImageText || "DFive Launcher"),
+        button1Label: rpc.button1Label || "",
+        button1Url: rpc.button1Url || "",
+        button2Label: rpc.button2Label || "",
+        button2Url: rpc.button2Url || "",
+      };
+    },
+    [
+      cms.discordRpc,
+      cms.serverName,
+      cms.brandName,
+      cms.maxPlayers,
+      authUser?.username,
+      settings.discordRpcEnabled,
+      serverStatus.online,
+      serverStatus.players,
+      serverStatus.maxPlayers,
+    ]
+  );
+
+  // Sync Discord Rich Presence on startup, on state change, and every 20s (auto-connects if Discord opens later)
   useEffect(() => {
     if (!bootReady) return;
-    void updateDiscordPresence(
-      settings.discordRpcEnabled,
-      cms.serverName || LAUNCHER_CONFIG.mainServer.name,
-      serverStatus.online
-        ? `${serverStatus.players}/${serverStatus.maxPlayers} online • Launcher`
-        : `${cms.brandName || "DFive"} Launcher • Ready`
-    );
-  }, [
-    bootReady,
-    cms.serverName,
-    cms.brandName,
-    settings.discordRpcEnabled,
-    serverStatus.online,
-    serverStatus.players,
-    serverStatus.maxPlayers,
-  ]);
+    const sync = () => {
+      void updateDiscordPresence(buildDiscordPayload());
+    };
+    sync();
+    const timer = window.setInterval(sync, 20000);
+    return () => window.clearInterval(timer);
+  }, [bootReady, buildDiscordPayload]);
 
   // ESC closes overlays
   useEffect(() => {
@@ -531,9 +574,10 @@ export default function App() {
 
       void startAntiCheatWatchdog();
       void updateDiscordPresence(
-        settings.discordRpcEnabled,
-        `Đang chơi ${cms.serverName || LAUNCHER_CONFIG.mainServer.name}`,
-        `DFive • ${authUser.username}`
+        buildDiscordPayload(
+          `Đang chơi ${cms.serverName || LAUNCHER_CONFIG.mainServer.name}`,
+          `DFive • ${authUser.username}`
+        )
       );
       const result = await launchGame({
         gtaPath: settings.gtaPath,
