@@ -634,14 +634,18 @@ export default function App() {
     );
   }
 
+  const isMainVideoActive =
+    activeFeedItem?.category === "server" ||
+    activeFeedItem?.id === cms.feedItems[0]?.id;
+
   return (
     <main className="launcher-shell">
-      {/* Full-bleed seamless looping video background (no controls, muted so Launcher BGM plays cleanly) */}
+      {/* Main card: seamless looping video; other news/event cards: crossfade to their artwork */}
       <div className="hero-backdrop" aria-hidden="true">
         <video
-          className="hero-backdrop-video"
+          className={`hero-backdrop-video ${isMainVideoActive ? "active" : ""}`}
           src="/video/launcher-bg.mp4"
-          poster={activeFeedItem?.artwork || cms.splashBackgroundUrl}
+          poster={cms.feedItems[0]?.artwork || cms.splashBackgroundUrl}
           autoPlay
           loop
           muted
@@ -652,6 +656,14 @@ export default function App() {
           disableRemotePlayback
           tabIndex={-1}
         />
+        {cms.feedItems.map((item) => (
+          <img
+            key={item.id}
+            src={item.artwork}
+            alt=""
+            className={`hero-backdrop-img ${!isMainVideoActive && item.id === activeFeedItem.id ? "active" : ""}`}
+          />
+        ))}
       </div>
       <div className="hero-vignette" aria-hidden="true" />
 
