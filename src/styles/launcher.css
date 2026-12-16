@@ -1400,18 +1400,19 @@ body,
 }
 
 .boot-seq-logo1 {
-  width: min(50vw, 560px);
-  max-height: 55vh;
+  width: min(64vw, 760px);
+  max-height: 64vh;
   object-fit: contain;
+  filter: drop-shadow(0 0 28px rgba(255, 255, 255, 0.16));
   will-change: opacity, transform;
   animation: bootLogo1Anim 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .boot-seq-logo2 {
-  width: min(38vw, 440px);
-  max-height: 45vh;
+  width: min(50vw, 600px);
+  max-height: 54vh;
   object-fit: contain;
-  filter: drop-shadow(0 0 26px rgba(255, 255, 255, 0.2));
+  filter: drop-shadow(0 0 28px rgba(255, 255, 255, 0.22));
   will-change: opacity, transform;
   animation: bootLogo2Anim 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
