@@ -26,6 +26,7 @@
         "transparent": true,
         "visible": false,
         "backgroundColor": "#000000",
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required",
         "center": true
       }
     ],

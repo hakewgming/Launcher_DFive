@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
+import { launcherAudio } from "@/services/launcherAudio";
 import {
   fetchBestLauncherCms,
   loadCachedLauncherCms,
@@ -95,9 +96,6 @@ export default function App() {
   const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
 
-  const bgmRef = useRef<HTMLAudioElement | null>(null);
-  const sfxRef = useRef<HTMLAudioElement | null>(null);
-
   const t = getTranslations(settings.language);
   const adminCmsBaseUrl = `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`;
 
@@ -136,62 +134,34 @@ export default function App() {
   }, [bootReady, adminCmsBaseUrl]);
 
   const applyBgmState = useCallback((volumePct: number, muted: boolean) => {
-    const audio = bgmRef.current;
-    if (!audio) return;
-    const clamped = Math.max(0, Math.min(100, volumePct));
-    audio.volume = clamped / 100;
-    audio.muted = muted || clamped === 0;
-    if (!audio.muted && audio.paused) {
-      void audio.play().catch(() => {});
-    }
+    launcherAudio.applyBgmState(volumePct, muted);
   }, []);
 
   const playClickSfx = useCallback(() => {
-    try {
-      if (!sfxRef.current) {
-        const sfx = new Audio("/audio/play-sfx.wav");
-        sfx.volume = 0.85;
-        sfxRef.current = sfx;
-      }
-      sfxRef.current.currentTime = 0;
-      void sfxRef.current.play().catch(() => {});
-    } catch {
-      // Ignore audio errors
-    }
+    launcherAudio.playClickSfx();
   }, []);
 
-  // Initialize official DFive Launcher background music (35% default volume, starts after intro splash videos finish)
+  // Preload BGM + Play SFX into memory on mount and unlock Web Audio on any user gesture
   useEffect(() => {
-    const audio = new Audio("/audio/bgm.mp3");
-    audio.loop = true;
-    audio.preload = "auto";
-    audio.volume = (DEFAULT_SETTINGS.bgmVolume ?? 35) / 100;
-    audio.muted = Boolean(DEFAULT_SETTINGS.bgmMuted);
-    bgmRef.current = audio;
-
+    launcherAudio.preloadAll();
+    const unlock = () => launcherAudio.unlockOnUserGesture();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
     return () => {
-      audio.pause();
-      audio.src = "";
-      bgmRef.current = null;
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      launcherAudio.dispose();
     };
   }, []);
 
+  // Start BGM cleanly right after BootSequence intro videos finish, and sync volume/mute
   useEffect(() => {
-    if (bootOverlayVisible) return;
-    applyBgmState(settings.bgmVolume ?? 35, Boolean(settings.bgmMuted));
-    const tryPlay = () => {
-      const audio = bgmRef.current;
-      if (audio && !audio.muted && audio.paused) {
-        void audio.play().catch(() => {});
-      }
-    };
-    window.addEventListener("pointerdown", tryPlay, { once: true });
-    window.addEventListener("keydown", tryPlay, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", tryPlay);
-      window.removeEventListener("keydown", tryPlay);
-    };
-  }, [bootOverlayVisible, settings.bgmVolume, settings.bgmMuted, applyBgmState]);
+    launcherAudio.applyBgmState(
+      settings.bgmVolume ?? 35,
+      Boolean(settings.bgmMuted)
+    );
+    launcherAudio.setBgmAllowed(!bootOverlayVisible);
+  }, [bootOverlayVisible, settings.bgmVolume, settings.bgmMuted]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
