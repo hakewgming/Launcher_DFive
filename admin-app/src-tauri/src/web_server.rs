@@ -1598,6 +1598,67 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
         <div id="cmsNotifList" style="display:flex;flex-direction:column;gap:10px"></div>
       </div>
 
+      <!-- 5. Discord Rich Presence -->
+      <div class="cms-card">
+        <div class="card-head" style="margin-bottom:8px">
+          <div>
+            <div class="cms-section-title" style="margin:0">5. Cấu hình Discord Rich Presence (Hiện trạng thái đang chơi trên Discord)</div>
+            <div class="card-sub" style="margin-top:3px">Tạo ứng dụng tại <code style="color:#ffd29d">discord.com/developers/applications</code> → dán <b>Application ID</b> vào đây và bấm <b>Lưu &amp; Đồng bộ</b>. Hỗ trợ biến <code style="color:#93c5fd">{serverName}</code>, <code style="color:#93c5fd">{players}</code>, <code style="color:#93c5fd">{maxPlayers}</code>, <code style="color:#93c5fd">{username}</code>.</div>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700;color:#86efac;user-select:none">
+            <input id="cmsRpcEnabled" type="checkbox" checked style="width:17px;height:17px;accent-color:#22c55e;cursor:pointer" />
+            <span>Bật Discord RPC</span>
+          </label>
+        </div>
+
+        <div class="grid-2" style="gap:12px">
+          <div>
+            <label class="lbl">Discord Application ID (chỉ gồm số) *</label>
+            <input id="cmsRpcAppId" class="inp" placeholder="vd: 1234567890123456789" />
+          </div>
+          <div>
+            <label class="lbl">Dòng trạng thái 1 (Details)</label>
+            <input id="cmsRpcDetails" class="inp" placeholder="{serverName}" />
+          </div>
+          <div>
+            <label class="lbl">Dòng trạng thái 2 (State)</label>
+            <input id="cmsRpcState" class="inp" placeholder="{players}/{maxPlayers} đang chơi • DFive Launcher" />
+          </div>
+          <div>
+            <label class="lbl">Ảnh lớn (Asset Key trên Discord hoặc Link ảnh https://)</label>
+            <input id="cmsRpcLargeImg" class="inp" placeholder="dfive_logo hoặc https://..." />
+          </div>
+          <div>
+            <label class="lbl">Chữ hover ảnh lớn (Large Image Text)</label>
+            <input id="cmsRpcLargeText" class="inp" placeholder="Dual Fate Roleplay • DFive" />
+          </div>
+          <div>
+            <label class="lbl">Ảnh nhỏ (Asset Key hoặc Link ảnh https:// — tùy chọn)</label>
+            <input id="cmsRpcSmallImg" class="inp" placeholder="Để trống nếu không dùng" />
+          </div>
+          <div>
+            <label class="lbl">Chữ hover ảnh nhỏ (Small Image Text)</label>
+            <input id="cmsRpcSmallText" class="inp" placeholder="DFive Launcher" />
+          </div>
+          <div>
+            <label class="lbl">Nút 1 — Nhãn hiển thị (vd: Tham gia Discord)</label>
+            <input id="cmsRpcBtn1Label" class="inp" placeholder="Tham gia Discord" />
+          </div>
+          <div>
+            <label class="lbl">Nút 1 — Đường dẫn (https://...)</label>
+            <input id="cmsRpcBtn1Url" class="inp" placeholder="https://discord.gg/dfive" />
+          </div>
+          <div>
+            <label class="lbl">Nút 2 — Nhãn hiển thị (vd: Trang chủ)</label>
+            <input id="cmsRpcBtn2Label" class="inp" placeholder="Trang chủ" />
+          </div>
+          <div>
+            <label class="lbl">Nút 2 — Đường dẫn (https://...)</label>
+            <input id="cmsRpcBtn2Url" class="inp" placeholder="https://dfive.vn" />
+          </div>
+        </div>
+      </div>
+
       <input id="cmsHiddenFile" type="file" accept="image/*" class="hidden" />
     </div>
   </section>
@@ -2109,6 +2170,19 @@ async function loadCms(){
     document.getElementById('cmsWebsite').value = _cmsData.websiteUrl || '';
     document.getElementById('cmsMaint').checked = !!_cmsData.maintenanceMode;
     document.getElementById('cmsMaintMsg').value = _cmsData.maintenanceMessageVi || '';
+    const rpc = _cmsData.discordRpc || {};
+    document.getElementById('cmsRpcEnabled').checked = rpc.enabled !== false;
+    document.getElementById('cmsRpcAppId').value = rpc.appId || '';
+    document.getElementById('cmsRpcDetails').value = rpc.details || '{serverName}';
+    document.getElementById('cmsRpcState').value = rpc.state || '{players}/{maxPlayers} đang chơi • DFive Launcher';
+    document.getElementById('cmsRpcLargeImg').value = rpc.largeImageKey || 'dfive_logo';
+    document.getElementById('cmsRpcLargeText').value = rpc.largeImageText || 'Dual Fate Roleplay • DFive';
+    document.getElementById('cmsRpcSmallImg').value = rpc.smallImageKey || '';
+    document.getElementById('cmsRpcSmallText').value = rpc.smallImageText || 'DFive Launcher';
+    document.getElementById('cmsRpcBtn1Label').value = rpc.button1Label || '';
+    document.getElementById('cmsRpcBtn1Url').value = rpc.button1Url || '';
+    document.getElementById('cmsRpcBtn2Label').value = rpc.button2Label || '';
+    document.getElementById('cmsRpcBtn2Url').value = rpc.button2Url || '';
     syncCmsPreviews();
     renderCmsFeedEditor();
     renderCmsNotifEditor();
@@ -2132,6 +2206,20 @@ async function saveCms(){
   _cmsData.websiteUrl = document.getElementById('cmsWebsite').value.trim();
   _cmsData.maintenanceMode = document.getElementById('cmsMaint').checked;
   _cmsData.maintenanceMessageVi = document.getElementById('cmsMaintMsg').value.trim();
+  _cmsData.discordRpc = {
+    enabled: document.getElementById('cmsRpcEnabled').checked,
+    appId: document.getElementById('cmsRpcAppId').value.trim(),
+    details: document.getElementById('cmsRpcDetails').value.trim() || '{serverName}',
+    state: document.getElementById('cmsRpcState').value.trim() || '{players}/{maxPlayers} đang chơi • DFive Launcher',
+    largeImageKey: document.getElementById('cmsRpcLargeImg').value.trim(),
+    largeImageText: document.getElementById('cmsRpcLargeText').value.trim(),
+    smallImageKey: document.getElementById('cmsRpcSmallImg').value.trim(),
+    smallImageText: document.getElementById('cmsRpcSmallText').value.trim(),
+    button1Label: document.getElementById('cmsRpcBtn1Label').value.trim(),
+    button1Url: document.getElementById('cmsRpcBtn1Url').value.trim(),
+    button2Label: document.getElementById('cmsRpcBtn2Label').value.trim(),
+    button2Url: document.getElementById('cmsRpcBtn2Url').value.trim(),
+  };
   const r = await fetch('/api/admin/launcher-cms', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},

@@ -187,22 +187,30 @@ export async function launchGame(params: {
   });
 }
 
+export interface DiscordPresencePayload {
+  enabled: boolean;
+  appId: string;
+  details: string;
+  presenceState: string;
+  largeImageKey: string;
+  largeImageText: string;
+  smallImageKey: string;
+  smallImageText: string;
+  button1Label: string;
+  button1Url: string;
+  button2Label: string;
+  button2Url: string;
+}
+
 export async function updateDiscordPresence(
-  enabled: boolean,
-  details: string,
-  presenceState: string
-): Promise<void> {
-  if (!isTauriRuntime()) return;
+  req: DiscordPresencePayload
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("update_discord_presence", {
-      appId: LAUNCHER_CONFIG.discord.appId,
-      details,
-      presenceState,
-      enabled,
-    });
+    return await invoke<boolean>("update_discord_presence", { req });
   } catch {
-    // optional
+    return false;
   }
 }
 

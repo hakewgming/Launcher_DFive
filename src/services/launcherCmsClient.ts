@@ -5,6 +5,21 @@ import {
 } from "@/config/launcher.config";
 import type { HeroFeedItem, NotificationItem } from "@/types/launcher";
 
+export interface CmsDiscordRpcConfig {
+  enabled: boolean;
+  appId: string;
+  details: string;
+  state: string;
+  largeImageKey: string;
+  largeImageText: string;
+  smallImageKey: string;
+  smallImageText: string;
+  button1Label: string;
+  button1Url: string;
+  button2Label: string;
+  button2Url: string;
+}
+
 export interface LauncherCmsConfig {
   brandName: string;
   fullName: string;
@@ -23,10 +38,26 @@ export interface LauncherCmsConfig {
   maintenanceMode: boolean;
   maintenanceMessageVi: string;
   maintenanceMessageEn: string;
+  discordRpc: CmsDiscordRpcConfig;
   feedItems: HeroFeedItem[];
   notifications: NotificationItem[];
   updatedAt?: number;
 }
+
+export const DEFAULT_DISCORD_RPC: CmsDiscordRpcConfig = {
+  enabled: true,
+  appId: "",
+  details: "{serverName}",
+  state: "{players}/{maxPlayers} đang chơi • DFive Launcher",
+  largeImageKey: "dfive_logo",
+  largeImageText: "Dual Fate Roleplay • DFive",
+  smallImageKey: "",
+  smallImageText: "DFive Launcher",
+  button1Label: "Tham gia Discord",
+  button1Url: LAUNCHER_CONFIG.links.discord,
+  button2Label: "Trang chủ",
+  button2Url: LAUNCHER_CONFIG.links.website,
+};
 
 const CMS_CACHE_KEY = "dfive_launcher_cms_cache_v1";
 
@@ -50,6 +81,7 @@ export const DEFAULT_LAUNCHER_CMS: LauncherCmsConfig = {
     "Server đang bảo trì định kỳ. Vui lòng quay lại sau ít phút!",
   maintenanceMessageEn:
     "Server is currently under maintenance. Please check back shortly!",
+  discordRpc: DEFAULT_DISCORD_RPC,
   feedItems: HERO_FEED_ITEMS,
   notifications: INITIAL_NOTIFICATIONS,
   updatedAt: 0,
@@ -78,6 +110,10 @@ function normalizeCms(
   const merged: LauncherCmsConfig = {
     ...DEFAULT_LAUNCHER_CMS,
     ...raw,
+    discordRpc: {
+      ...DEFAULT_DISCORD_RPC,
+      ...(raw.discordRpc || {}),
+    },
     feedItems:
       Array.isArray(raw.feedItems) && raw.feedItems.length > 0
         ? raw.feedItems.map((item) => ({
