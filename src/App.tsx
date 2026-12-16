@@ -160,7 +160,7 @@ export default function App() {
     }
   }, []);
 
-  // Initialize official DFive Launcher background music (35% default volume, looping)
+  // Initialize official DFive Launcher background music (35% default volume, starts after intro splash videos finish)
   useEffect(() => {
     const audio = new Audio("/audio/bgm.mp3");
     audio.loop = true;
@@ -169,19 +169,7 @@ export default function App() {
     audio.muted = Boolean(DEFAULT_SETTINGS.bgmMuted);
     bgmRef.current = audio;
 
-    const tryPlay = () => {
-      if (!audio.muted && audio.paused) {
-        void audio.play().catch(() => {});
-      }
-    };
-
-    tryPlay();
-    window.addEventListener("pointerdown", tryPlay, { once: true });
-    window.addEventListener("keydown", tryPlay, { once: true });
-
     return () => {
-      window.removeEventListener("pointerdown", tryPlay);
-      window.removeEventListener("keydown", tryPlay);
       audio.pause();
       audio.src = "";
       bgmRef.current = null;
@@ -189,8 +177,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (bootOverlayVisible) return;
     applyBgmState(settings.bgmVolume ?? 35, Boolean(settings.bgmMuted));
-  }, [settings.bgmVolume, settings.bgmMuted, applyBgmState]);
+    const tryPlay = () => {
+      const audio = bgmRef.current;
+      if (audio && !audio.muted && audio.paused) {
+        void audio.play().catch(() => {});
+      }
+    };
+    window.addEventListener("pointerdown", tryPlay, { once: true });
+    window.addEventListener("keydown", tryPlay, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", tryPlay);
+      window.removeEventListener("keydown", tryPlay);
+    };
+  }, [bootOverlayVisible, settings.bgmVolume, settings.bgmMuted, applyBgmState]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);

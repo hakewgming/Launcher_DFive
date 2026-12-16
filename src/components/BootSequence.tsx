@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { windowStartDragging } from "@/services/tauriBridge";
 
-type BootStage = "logo1" | "gap" | "logo2" | "loading" | "exiting";
+type BootStage = "video1" | "video2" | "loading" | "exiting";
 
 interface BootSequenceProps {
   /** Real initialization progress (0..100) driven by workspace/settings/CMS/auth tasks */
@@ -19,13 +19,39 @@ function getLoadingStatusText(pct: number): string {
   return "Hoàn tất! Đang vào launcher...";
 }
 
+/** Plays a video cleanly from frame 0; falls back to muted playback if WebView blocks unmuted autoplay */
+async function safePlayVideo(video: HTMLVideoElement): Promise<void> {
+  try {
+    video.currentTime = 0;
+  } catch {
+    // ignore seek error before metadata
+  }
+  try {
+    video.muted = false;
+    await video.play();
+  } catch {
+    try {
+      video.muted = true;
+      await video.play();
+    } catch {
+      // handled by safety fallback timer
+    }
+  }
+}
+
 export function BootSequence({
   realProgress,
   bootTasksDone,
   onFinished,
 }: BootSequenceProps) {
-  const [stage, setStage] = useState<BootStage>("logo1");
+  const [stage, setStage] = useState<BootStage>("video1");
+  const [video1Ready, setVideo1Ready] = useState(false);
   const [displayPct, setDisplayPct] = useState(0);
+
+  const video1Ref = useRef<HTMLVideoElement | null>(null);
+  const video2Ref = useRef<HTMLVideoElement | null>(null);
+  const video1StartedRef = useRef(false);
+  const video2StartedRef = useRef(false);
 
   const realProgressRef = useRef(realProgress);
   const bootTasksDoneRef = useRef(bootTasksDone);
@@ -35,31 +61,78 @@ export function BootSequence({
   bootTasksDoneRef.current = bootTasksDone;
   onFinishedRef.current = onFinished;
 
-  // Preload all 3 splash/loading assets immediately on mount so transitions never flash
+  // Preload loading background image immediately so Stage 3 crossfade is instant
   useEffect(() => {
-    const urls = [
-      "/splash/splash-dual-fate-dfive.png",
-      "/splash/splash-ats-studio.png",
-      "/splash/loading-bg.jpg",
-    ];
-    urls.forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
+    const img = new Image();
+    img.src = "/splash/loading-bg.jpg";
   }, []);
 
-  // Stage 1 (2.6s) -> Gap (0.2s) -> Stage 2 (2.5s) -> Stage 3 (loading)
+  const advanceToVideo2 = useCallback(() => {
+    setStage((prev) => (prev === "video1" ? "video2" : prev));
+  }, []);
+
+  const advanceToLoading = useCallback(() => {
+    setStage((prev) => (prev === "video2" ? "loading" : prev));
+  }, []);
+
+  // Stage 1: Start Video 1 smoothly as soon as buffered (no frame drops / no delay)
   useEffect(() => {
-    const tGap = window.setTimeout(() => setStage("gap"), 2600);
-    const tLogo2 = window.setTimeout(() => setStage("logo2"), 2800);
-    const tLoading = window.setTimeout(() => setStage("loading"), 5300);
+    if (stage !== "video1") return;
+    const v1 = video1Ref.current;
+    if (!v1) return;
+
+    const startV1 = () => {
+      if (video1StartedRef.current) return;
+      video1StartedRef.current = true;
+      setVideo1Ready(true);
+      void safePlayVideo(v1);
+    };
+
+    if (v1.readyState >= 3) {
+      startV1();
+    } else {
+      v1.addEventListener("canplaythrough", startV1, { once: true });
+      v1.addEventListener("canplay", startV1, { once: true });
+    }
+
+    // Max 450ms buffer wait so startup is instant, plus 6.5s safety fallback (full video is 4.14s)
+    const bufferFallback = window.setTimeout(startV1, 450);
+    const endFallback = window.setTimeout(advanceToVideo2, 6500);
 
     return () => {
-      window.clearTimeout(tGap);
-      window.clearTimeout(tLogo2);
-      window.clearTimeout(tLoading);
+      v1.removeEventListener("canplaythrough", startV1);
+      v1.removeEventListener("canplay", startV1);
+      window.clearTimeout(bufferFallback);
+      window.clearTimeout(endFallback);
     };
-  }, []);
+  }, [stage, advanceToVideo2]);
+
+  // Stage 2: Start pre-buffered Video 2 immediately with 0ms decode delay
+  useEffect(() => {
+    if (stage !== "video2") return;
+    const v2 = video2Ref.current;
+    if (!v2) return;
+
+    const startV2 = () => {
+      if (video2StartedRef.current) return;
+      video2StartedRef.current = true;
+      void safePlayVideo(v2);
+    };
+
+    if (v2.readyState >= 2) {
+      startV2();
+    } else {
+      v2.addEventListener("canplay", startV2, { once: true });
+    }
+
+    // Safety fallback 6.0s (full video is 3.88s — never cuts early!)
+    const endFallback = window.setTimeout(advanceToLoading, 6000);
+
+    return () => {
+      v2.removeEventListener("canplay", startV2);
+      window.clearTimeout(endFallback);
+    };
+  }, [stage, advanceToLoading]);
 
   // Stage 3 -> Stage 4 smooth 60fps progress ramp bound to real startup tasks
   useEffect(() => {
@@ -86,7 +159,6 @@ export function BootSequence({
           ? 100
           : Math.min(timeBasedTarget, realCap);
 
-      // Smooth exponential interpolation for silky 60fps bar movement
       current += (target - current) * 0.14;
       if (target === 100 && 100 - current < 0.35) {
         current = 100;
@@ -97,7 +169,6 @@ export function BootSequence({
 
       if (current >= 100 && !completed) {
         completed = true;
-        // Stage 4: hold 0.3s at 100%, then fade-out + zoom (0.45s), then unmount
         exitHoldTimer = window.setTimeout(() => {
           setStage("exiting");
           unmountTimer = window.setTimeout(() => {
@@ -119,6 +190,7 @@ export function BootSequence({
     };
   }, [stage]);
 
+  const showVideoStage = stage === "video1" || stage === "video2";
   const showLoadingLayer = stage === "loading" || stage === "exiting";
 
   return (
@@ -133,26 +205,34 @@ export function BootSequence({
         onMouseDown={() => void windowStartDragging()}
       />
 
-      {/* Stage 1: Dual Fate ROLEPLAY x DFive on pure black */}
-      {stage === "logo1" && (
-        <div className="boot-seq-logo-stage">
-          <img
-            src="/splash/splash-dual-fate-dfive.png"
-            alt="Dual Fate Roleplay x DFive"
-            className="boot-seq-logo1"
-            draggable={false}
+      {/* Stage 1 & 2: Preloaded full-length intro videos on pure black (0 controls, 0 lag) */}
+      {showVideoStage && (
+        <div className="boot-seq-video-stage" aria-hidden="true">
+          <video
+            ref={video1Ref}
+            src="/splash/splash-1.mp4"
+            className={`boot-seq-video ${stage === "video1" && video1Ready ? "is-active" : ""}`}
+            playsInline
+            preload="auto"
+            controls={false}
+            disablePictureInPicture
+            disableRemotePlayback
+            tabIndex={-1}
+            onEnded={advanceToVideo2}
+            onError={advanceToVideo2}
           />
-        </div>
-      )}
-
-      {/* Stage 2: ATS STUDIO silver logo on pure black */}
-      {stage === "logo2" && (
-        <div className="boot-seq-logo-stage">
-          <img
-            src="/splash/splash-ats-studio.png"
-            alt="ATS Studio"
-            className="boot-seq-logo2"
-            draggable={false}
+          <video
+            ref={video2Ref}
+            src="/splash/splash-2.mp4"
+            className={`boot-seq-video ${stage === "video2" ? "is-active" : ""}`}
+            playsInline
+            preload="auto"
+            controls={false}
+            disablePictureInPicture
+            disableRemotePlayback
+            tabIndex={-1}
+            onEnded={advanceToLoading}
+            onError={advanceToLoading}
           />
         </div>
       )}
