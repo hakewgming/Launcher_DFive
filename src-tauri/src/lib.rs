@@ -8,6 +8,8 @@ mod updater;
 
 use anticheat::AntiCheatState;
 use discord_rpc::DiscordRpcState;
+use tauri::webview::PageLoadEvent;
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -16,6 +18,26 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(DiscordRpcState::new())
         .manage(AntiCheatState::new())
+        .setup(|app| {
+            // Safety fallback: ensure main window always becomes visible even if on_page_load is delayed
+            if let Some(window) = app.get_webview_window("main") {
+                let win_clone = window.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    if matches!(win_clone.is_visible(), Ok(false)) {
+                        let _ = win_clone.show();
+                        let _ = win_clone.set_focus();
+                    }
+                });
+            }
+            Ok(())
+        })
+        .on_page_load(|window, payload| {
+            if window.label() == "main" && payload.event() == PageLoadEvent::Finished {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             config::bootstrap_workspace,
             config::load_settings,
