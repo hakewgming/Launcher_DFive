@@ -577,3 +577,13 @@ pub fn admin_delete_account(account_id: u64) -> Result<(), String> {
     .map_err(|e| format!("Lỗi xóa tài khoản: {e}"))?;
     Ok(())
 }
+
+/// Lightweight health check for `/api/public/health` (never exposes credentials).
+pub fn check_db_health() -> Result<(), String> {
+    let mut conn = open_auth_conn()?;
+    let _: Option<u8> = conn
+        .query_first("SELECT 1")
+        .map_err(|e| format!("MySQL query failed: {e}"))?;
+    Ok(())
+}
+

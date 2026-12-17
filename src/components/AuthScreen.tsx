@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
+  Activity,
   Eye,
   EyeOff,
   Loader2,
@@ -15,6 +16,8 @@ import {
 import {
   authLogin,
   authRegister,
+  checkAuthServerHealth,
+  type AuthHealthResult,
   type AuthUserInfo,
 } from "@/services/launcherAuthClient";
 import {
@@ -52,9 +55,21 @@ export function AuthScreen({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagResult, setDiagResult] = useState<AuthHealthResult | null>(null);
 
   const isVi = language === "vi";
   const isRegister = mode === "register";
+
+  const handleRunDiagnostics = async () => {
+    setDiagLoading(true);
+    try {
+      const res = await checkAuthServerHealth(adminBaseUrl);
+      setDiagResult(res);
+    } finally {
+      setDiagLoading(false);
+    }
+  };
 
   const handleSwitchMode = (nextMode: "login" | "register") => {
     setMode(nextMode);
@@ -372,13 +387,70 @@ export function AuthScreen({
           </button>
         </form>
 
-        <footer className="auth-aaa-footer">
-          <ShieldCheck size={14} color="#22c55e" className="auth-aaa-shield" />
-          <span>
-            {isVi
-              ? "Bảo mật qua DFive • Ghi nhớ đăng nhập 30 ngày"
-              : "Secured via DFive • Auto-remember for 30 days"}
-          </span>
+        <footer className="auth-aaa-footer" style={{ flexDirection: "column", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <ShieldCheck size={14} color="#22c55e" className="auth-aaa-shield" />
+            <span>
+              {isVi
+                ? "Bảo mật qua DFive • Ghi nhớ đăng nhập 30 ngày"
+                : "Secured via DFive • Auto-remember for 30 days"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleRunDiagnostics()}
+            disabled={diagLoading}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              background: "rgba(255,255,255,0.06)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              borderRadius: "8px",
+              color: "#cbd5e1",
+              fontSize: "11px",
+              padding: "4px 10px",
+              cursor: diagLoading ? "wait" : "pointer",
+            }}
+          >
+            {diagLoading ? <Loader2 size={12} className="spin" /> : <Activity size={12} />}
+            <span>
+              {diagLoading
+                ? isVi
+                  ? "Đang kiểm tra kết nối..."
+                  : "Checking connection..."
+                : isVi
+                  ? "Kiểm tra kết nối máy chủ"
+                  : "Test Server Connection"}
+            </span>
+          </button>
+          {diagResult && (
+            <div
+              style={{
+                width: "100%",
+                fontSize: "11px",
+                lineHeight: 1.45,
+                padding: "8px 10px",
+                borderRadius: "8px",
+                textAlign: "left",
+                background:
+                  diagResult.ok && !diagResult.isLoopback
+                    ? "rgba(34,197,94,0.12)"
+                    : "rgba(245,158,11,0.14)",
+                border:
+                  diagResult.ok && !diagResult.isLoopback
+                    ? "1px solid rgba(34,197,94,0.35)"
+                    : "1px solid rgba(245,158,11,0.4)",
+                color:
+                  diagResult.ok && !diagResult.isLoopback ? "#86efac" : "#fde68a",
+              }}
+            >
+              <div>
+                <strong>API:</strong> {diagResult.url} ({diagResult.latencyMs}ms)
+              </div>
+              <div>{diagResult.message}</div>
+            </div>
+          )}
         </footer>
       </section>
     </main>

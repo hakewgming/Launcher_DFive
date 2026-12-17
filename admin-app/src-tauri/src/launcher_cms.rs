@@ -97,6 +97,8 @@ pub struct LauncherCmsConfig {
     pub server_name: String,
     pub server_host: String,
     pub server_port: u16,
+    #[serde(default)]
+    pub auth_api_url: String,
     pub max_players: u32,
     pub icon_logo_url: String,
     pub wordmark_logo_url: String,
@@ -128,6 +130,7 @@ impl Default for LauncherCmsConfig {
             server_name: "Dual Fate Roleplay • DFive".to_string(),
             server_host: "127.0.0.1".to_string(),
             server_port: 30120,
+            auth_api_url: String::new(),
             max_players: 200,
             icon_logo_url: "/brand/dfive-icon.png".to_string(),
             wordmark_logo_url: "/brand/dfive-wordmark.png".to_string(),

@@ -774,6 +774,58 @@ async fn localhost_only_guard(
     next.run(req).await
 }
 
+async fn api_public_health() -> impl IntoResponse {
+    let started = std::time::Instant::now();
+    let db_result = tokio::task::spawn_blocking(auth_db::check_db_health).await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    match db_result {
+        Ok(Ok(())) => (
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "ok": true,
+                "service": "dfive-auth",
+                "dbOk": true,
+                "latencyMs": latency_ms,
+                "timestamp": timestamp,
+                "message": "Máy chủ xác thực DFive và cơ sở dữ liệu hoạt động bình thường."
+            })),
+        ),
+        Ok(Err(e)) => {
+            eprintln!("[DFive Auth Health] DB check failed ({}ms): {}", latency_ms, e);
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "service": "dfive-auth",
+                    "dbOk": false,
+                    "latencyMs": latency_ms,
+                    "timestamp": timestamp,
+                    "message": "Máy chủ xác thực đang chạy nhưng không thể kết nối cơ sở dữ liệu MySQL."
+                })),
+            )
+        }
+        Err(e) => {
+            eprintln!("[DFive Auth Health] Task join error ({}ms): {}", latency_ms, e);
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "ok": false,
+                    "service": "dfive-auth",
+                    "dbOk": false,
+                    "latencyMs": latency_ms,
+                    "timestamp": timestamp,
+                    "message": "Lỗi nội bộ khi kiểm tra máy chủ xác thực."
+                })),
+            )
+        }
+    }
+}
+
 /// Spawns the built-in DFive Admin (txAdmin-style) Web Dashboard on http://0.0.0.0:40120
 /// with strict localhost-only protection on Admin routes and public read-only CMS + Auth Relay endpoints.
 pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
@@ -783,6 +835,7 @@ pub fn spawn_web_dashboard(fx_state: FxServerState, port: u16) {
     };
     tauri::async_runtime::spawn(async move {
         let public_routes = Router::new()
+            .route("/api/public/health", get(api_public_health))
             .route(
                 "/api/public/launcher-content",
                 get(api_public_launcher_content),
@@ -1556,7 +1609,8 @@ const DFIVE_ADMIN_WEB_HTML: &str = r##"<!doctype html>
         <div class="cms-grid">
           <div class="cms-field"><label class="cms-label">Tên thương hiệu ngắn</label><input id="cmsBrandName" /></div>
           <div class="cms-field"><label class="cms-label">Tên Server hiển thị</label><input id="cmsServerName" /></div>
-          <div class="cms-field"><label class="cms-label">IP / Domain kết nối game (Host)</label><input id="cmsServerHost" placeholder="127.0.0.1 hoặc play.dfive.vn" /></div>
+          <div class="cms-field"><label class="cms-label">IP / Domain kết nối game (Host)</label><input id="cmsServerHost" placeholder="VD: 103.x.x.x hoặc play.dfive.vn (KHÔNG để 127.0.0.1 khi mở cho người chơi)" /></div>
+          <div class="cms-field"><label class="cms-label">Public Auth API URL (tùy chọn, ưu tiên dùng cho đăng nhập/đăng ký)</label><input id="cmsAuthApiUrl" placeholder="VD: https://auth.dfive.vn hoặc http://103.x.x.x:40120 (để trống sẽ tự dùng http://Host:40120)" /></div>
           <div class="cms-grid" style="gap:10px">
             <div class="cms-field"><label class="cms-label">Port FXServer</label><input id="cmsServerPort" type="number" /></div>
             <div class="cms-field"><label class="cms-label">Số slot tối đa</label><input id="cmsMaxPlayers" type="number" /></div>
@@ -2162,6 +2216,7 @@ async function loadCms(){
     document.getElementById('cmsBrandName').value = _cmsData.brandName || '';
     document.getElementById('cmsServerName').value = _cmsData.serverName || '';
     document.getElementById('cmsServerHost').value = _cmsData.serverHost || '';
+    document.getElementById('cmsAuthApiUrl').value = _cmsData.authApiUrl || '';
     document.getElementById('cmsServerPort').value = _cmsData.serverPort || 30120;
     document.getElementById('cmsMaxPlayers').value = _cmsData.maxPlayers || 200;
     document.getElementById('cmsPlayVi').value = _cmsData.playButtonTextVi || 'CHƠI NGAY';
@@ -2198,6 +2253,7 @@ async function saveCms(){
   _cmsData.brandName = document.getElementById('cmsBrandName').value.trim() || 'DFive';
   _cmsData.serverName = document.getElementById('cmsServerName').value.trim() || 'Dual Fate Roleplay • DFive';
   _cmsData.serverHost = document.getElementById('cmsServerHost').value.trim() || '127.0.0.1';
+  _cmsData.authApiUrl = document.getElementById('cmsAuthApiUrl').value.trim().replace(/\/+$/, '');
   _cmsData.serverPort = Number(document.getElementById('cmsServerPort').value) || 30120;
   _cmsData.maxPlayers = Number(document.getElementById('cmsMaxPlayers').value) || 200;
   _cmsData.playButtonTextVi = document.getElementById('cmsPlayVi').value.trim() || 'CHƠI NGAY';
