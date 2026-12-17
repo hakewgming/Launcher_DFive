@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import {
   Activity,
+  Download,
   Eye,
   EyeOff,
   Loader2,
@@ -25,7 +26,7 @@ import {
   windowMinimize,
   windowStartDragging,
 } from "@/services/tauriBridge";
-import type { Language } from "@/types/launcher";
+import type { Language, UpdateProgress } from "@/types/launcher";
 
 interface AuthScreenProps {
   language: Language;
@@ -34,6 +35,13 @@ interface AuthScreenProps {
   iconLogoUrl: string;
   wordmarkLogoUrl: string;
   backgroundUrl: string;
+  pendingUpdate?: {
+    latestSha: string;
+    downloadUrl: string;
+    apiAssetUrl: string;
+  } | null;
+  updateProgress?: UpdateProgress;
+  onApplyUpdate?: () => void | Promise<void>;
   onAuthenticated: (token: string, user: AuthUserInfo) => void;
 }
 
@@ -44,6 +52,9 @@ export function AuthScreen({
   iconLogoUrl,
   wordmarkLogoUrl,
   backgroundUrl,
+  pendingUpdate,
+  updateProgress,
+  onApplyUpdate,
   onAuthenticated,
 }: AuthScreenProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -211,6 +222,106 @@ export function AuthScreen({
           )}
           <p className="auth-aaa-subtitle">{subtitleText}</p>
         </header>
+
+        {(pendingUpdate || (updateProgress && updateProgress.stage !== "idle")) && (
+          <div
+            role="status"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              padding: "10px 12px",
+              borderRadius: "12px",
+              background:
+                "linear-gradient(135deg, rgba(249,115,22,0.18), rgba(234,88,12,0.10))",
+              border: "1px solid rgba(251,146,60,0.45)",
+              backdropFilter: "blur(8px)",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "10px",
+              }}
+            >
+              <div style={{ fontSize: "12px", lineHeight: 1.4, color: "#ffedd5" }}>
+                <strong style={{ color: "#ffffff", display: "block" }}>
+                  {isVi
+                    ? `Đã có bản cập nhật mới${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}!`
+                    : `New Launcher Update Available${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}!`}
+                </strong>
+                <span>
+                  {updateProgress && updateProgress.stage !== "idle"
+                    ? updateProgress.message ||
+                      (isVi ? "Đang tải bản cập nhật..." : "Downloading update...")
+                    : isVi
+                      ? "Cập nhật nhanh để sửa lỗi kết nối & đồng bộ mới nhất."
+                      : "Update now for the latest fixes and server sync."}
+                </span>
+              </div>
+              {pendingUpdate && onApplyUpdate && (
+                <button
+                  type="button"
+                  disabled={Boolean(updateProgress && updateProgress.stage !== "idle")}
+                  onClick={() => void onApplyUpdate()}
+                  style={{
+                    flexShrink: 0,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "7px 12px",
+                    borderRadius: "9px",
+                    border: "none",
+                    background: "#ffffff",
+                    color: "#090d16",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor:
+                      updateProgress && updateProgress.stage !== "idle"
+                        ? "wait"
+                        : "pointer",
+                    boxShadow: "0 4px 14px rgba(255,255,255,0.22)",
+                  }}
+                >
+                  {updateProgress && updateProgress.stage !== "idle" ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Download size={14} />
+                  )}
+                  <span>
+                    {updateProgress && updateProgress.stage !== "idle"
+                      ? `${Math.round(updateProgress.progress)}%`
+                      : isVi
+                        ? "Cập nhật ngay"
+                        : "Update Now"}
+                  </span>
+                </button>
+              )}
+            </div>
+            {updateProgress && updateProgress.stage !== "idle" && (
+              <div
+                style={{
+                  width: "100%",
+                  height: "4px",
+                  borderRadius: "999px",
+                  background: "rgba(255,255,255,0.14)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.min(100, Math.max(4, updateProgress.progress))}%`,
+                    height: "100%",
+                    background: "linear-gradient(90deg, #fb923c, #ffffff)",
+                    transition: "width 0.25s ease",
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Modern Pill Segmented Switcher */}
         <div className="auth-aaa-tabs" role="tablist">

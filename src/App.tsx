@@ -617,6 +617,9 @@ export default function App() {
           iconLogoUrl={cms.iconLogoUrl}
           wordmarkLogoUrl={cms.wordmarkLogoUrl}
           backgroundUrl={cms.splashBackgroundUrl}
+          pendingUpdate={pendingAppUpdate}
+          updateProgress={updateProgress}
+          onApplyUpdate={handleApplyManualUpdate}
           onAuthenticated={(token, user) => {
             setAuthToken(token);
             setAuthUser(user);
