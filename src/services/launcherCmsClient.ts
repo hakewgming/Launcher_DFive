@@ -26,6 +26,7 @@ export interface LauncherCmsConfig {
   serverName: string;
   serverHost: string;
   serverPort: number;
+  authApiUrl?: string;
   maxPlayers: number;
   iconLogoUrl: string;
   wordmarkLogoUrl: string;
@@ -67,6 +68,7 @@ export const DEFAULT_LAUNCHER_CMS: LauncherCmsConfig = {
   serverName: LAUNCHER_CONFIG.mainServer.name,
   serverHost: LAUNCHER_CONFIG.mainServer.host,
   serverPort: LAUNCHER_CONFIG.mainServer.port,
+  authApiUrl: LAUNCHER_CONFIG.authApi.baseUrl || "",
   maxPlayers: LAUNCHER_CONFIG.mainServer.maxPlayers,
   iconLogoUrl: "/brand/dfive-icon.png",
   wordmarkLogoUrl: "/brand/dfive-wordmark.png",
@@ -86,6 +88,45 @@ export const DEFAULT_LAUNCHER_CMS: LauncherCmsConfig = {
   notifications: INITIAL_NOTIFICATIONS,
   updatedAt: 0,
 };
+
+export function isLoopbackUrl(url: string): boolean {
+  const lower = (url || "").trim().toLowerCase();
+  return (
+    lower.includes("://127.0.0.1") ||
+    lower.includes("://localhost") ||
+    lower.includes("://[::1]") ||
+    lower.includes("://0.0.0.0") ||
+    lower === "127.0.0.1" ||
+    lower === "localhost"
+  );
+}
+
+/**
+ * Resolves the effective Public Auth API base URL:
+ * 1. Explicit `cms.authApiUrl` (e.g. `https://auth.dfive.vn` or `http://103.x.x.x:40120`)
+ * 2. Explicit `LAUNCHER_CONFIG.authApi.baseUrl`
+ * 3. Fallback `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`
+ */
+export function resolveAuthApiBaseUrl(cms: LauncherCmsConfig): string {
+  const explicitCms = (cms.authApiUrl || "").trim().replace(/\/+$/, "");
+  if (explicitCms) {
+    if (explicitCms.startsWith("http://") || explicitCms.startsWith("https://")) {
+      return explicitCms;
+    }
+    return `https://${explicitCms}`;
+  }
+  const explicitCfg = (LAUNCHER_CONFIG.authApi.baseUrl || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (explicitCfg) {
+    return explicitCfg;
+  }
+  const host = (cms.serverHost || LAUNCHER_CONFIG.mainServer.host || "127.0.0.1").trim();
+  if (host.startsWith("http://") || host.startsWith("https://")) {
+    return host.replace(/\/+$/, "");
+  }
+  return `http://${host}:40120`;
+}
 
 export function resolveCmsAssetUrl(url: string, adminBaseUrl: string): string {
   const trimmed = (url || "").trim();

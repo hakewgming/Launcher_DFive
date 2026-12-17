@@ -5,6 +5,7 @@ import { launcherAudio } from "@/services/launcherAudio";
 import {
   fetchBestLauncherCms,
   loadCachedLauncherCms,
+  resolveAuthApiBaseUrl,
   type LauncherCmsConfig,
 } from "@/services/launcherCmsClient";
 import {
@@ -97,7 +98,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
 
   const t = getTranslations(settings.language);
-  const adminCmsBaseUrl = `http://${cms.serverHost || LAUNCHER_CONFIG.mainServer.host}:40120`;
+  const adminCmsBaseUrl = useMemo(() => resolveAuthApiBaseUrl(cms), [cms]);
 
   // Auto-validate saved 30-day session token against VPS DFive FXServer Manager
   useEffect(() => {
