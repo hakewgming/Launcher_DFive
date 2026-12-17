@@ -2,8 +2,9 @@
   "brandName": "DFive",
   "fullName": "DFive Launcher",
   "serverName": "Dual Fate Roleplay • DFive",
-  "serverHost": "127.0.0.1",
+  "serverHost": "play.aststudio.online",
   "serverPort": 30120,
+  "authApiUrl": "https://auth.aststudio.online",
   "maxPlayers": 200,
   "iconLogoUrl": "/brand/dfive-icon.png",
   "wordmarkLogoUrl": "/brand/dfive-wordmark.png",
@@ -107,5 +108,5 @@
       "unread": true
     }
   ],
-  "updatedAt": 1
+  "updatedAt": 1797524500
 }

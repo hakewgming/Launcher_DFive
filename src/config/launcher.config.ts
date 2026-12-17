@@ -12,7 +12,7 @@ export const LAUNCHER_CONFIG = {
   /** Main Direct Connect server (no public server browser) */
   mainServer: {
     name: "Dual Fate Roleplay • DFive",
-    host: "127.0.0.1",
+    host: "play.aststudio.online",
     port: 30120,
     maxPlayers: 200,
     protocol: "dfive" as const,
@@ -20,13 +20,12 @@ export const LAUNCHER_CONFIG = {
 
   /**
    * Custom Backend Auth API (Username / Password).
-   * Leave empty ("") to enable built-in Demo Login mode until your backend is live.
-   * Expected endpoint: POST `${baseUrl}/auth/login` -> { token, user: { id, username, displayName, role, avatarUrl } }
+   * Expected endpoint: POST `${baseUrl}/api/public/auth/login`
    */
   authApi: {
-    baseUrl: "", // Example: "https://api.dfive.vn/v1"
-    loginPath: "/auth/login",
-    mePath: "/auth/me",
+    baseUrl: "https://auth.aststudio.online",
+    loginPath: "/api/public/auth/login",
+    mePath: "/api/public/auth/me",
   },
 
   /** Default updater endpoints (switchable in Quick Settings) */
