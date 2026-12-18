@@ -190,10 +190,6 @@ export function RecipeDeployerWizard({
   };
 
   const handleStartDeploy = async () => {
-    if (!svLicense.trim()) {
-      onToast("Vui lòng nhập CFX License Key (svLicense) trước khi chạy Recipe.");
-      return;
-    }
     setDeploying(true);
     setDeployError(null);
     setDeployResult(null);
@@ -665,7 +661,7 @@ export function RecipeDeployerWizard({
                 <div className="field-group">
                   <div className="field-label-row">
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                      <KeyRound size={13} /> CFX License Key (bắt buộc)
+                      <KeyRound size={13} /> CFX License Key (tùy chọn — để trống khi dùng DFive-Cfx độc lập)
                     </span>
                   </div>
                   <input
@@ -673,7 +669,7 @@ export function RecipeDeployerWizard({
                     className="glass-input"
                     value={svLicense}
                     onChange={(e) => setSvLicense(e.target.value)}
-                    placeholder="cfxk_..."
+                    placeholder="Để trống nếu dùng DFive-Cfx (chỉ nhập khi chạy FXServer gốc)"
                   />
                 </div>
                 <div className="field-group">

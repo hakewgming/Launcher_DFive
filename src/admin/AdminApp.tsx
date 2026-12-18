@@ -1259,7 +1259,7 @@ export default function AdminApp() {
                 <div className="settings-grid">
                   <div className="field-group">
                     <div className="field-label-row">
-                      <span>Cfx License Key (server.cfg)</span>
+                      <span>Cfx License Key (tùy chọn — để trống khi dùng DFive-Cfx độc lập)</span>
                     </div>
                     <input
                       type={showSecrets ? "text" : "password"}
