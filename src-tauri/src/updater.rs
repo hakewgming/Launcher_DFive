@@ -200,12 +200,61 @@ pub async fn run_auto_update(
     let version_file = target_root.join(".dfive_version");
     let current_ver = fs::read_to_string(&version_file).unwrap_or_default();
 
-    if current_ver.trim() == release.tag_name.trim() {
+    let has_client_exe = target_root.join("DFive.exe").exists()
+        || target_root.join("FiveM.exe").exists()
+        || target_root.join("DFive.app").join("FiveM.exe").exists();
+
+    if current_ver.trim() == release.tag_name.trim() && has_client_exe {
         emit_progress(&app, "done", 100.0, "Bạn đang ở phiên bản mới nhất!", None);
         return Ok(format!("Phiên bản {} đã là mới nhất.", release.tag_name));
     }
 
-    if let Some(asset) = release.assets.first() {
+    // Prefer DFiveClient.zip from DFive-Cfx Releases
+    let client_asset = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("DFiveClient.zip"))
+        .or_else(|| {
+            release
+                .assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".zip") && a.name.to_lowercase().contains("client"))
+        })
+        .or_else(|| release.assets.first());
+
+    let manifest_asset = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("manifest.json"));
+
+    let mut expected_zip_sha256: Option<String> = None;
+    if let Some(m_asset) = manifest_asset {
+        let manifest_path = target_root.join("manifest.json");
+        if download_to_file(
+            &client,
+            &m_asset.browser_download_url,
+            &manifest_path,
+            &app,
+            "manifest.json",
+            10.0,
+            5.0,
+        )
+        .await
+        .is_ok()
+        {
+            if let Ok(raw) = fs::read_to_string(&manifest_path) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    expected_zip_sha256 = val
+                        .get("archive")
+                        .and_then(|a| a.get("sha256"))
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string());
+                }
+            }
+        }
+    }
+
+    if let Some(asset) = client_asset {
         let dest = target_root.join(&asset.name);
         download_to_file(
             &client,
@@ -214,9 +263,60 @@ pub async fn run_auto_update(
             &app,
             &asset.name,
             15.0,
-            80.0,
+            65.0,
         )
         .await?;
+
+        if let Some(ref expected) = expected_zip_sha256 {
+            emit_progress(&app, "verifying", 82.0, "Đang xác minh SHA-256 gói Client...", Some(asset.name.clone()));
+            let actual = sha256_file(&dest)?;
+            if !actual.eq_ignore_ascii_case(expected) {
+                let _ = fs::remove_file(&dest);
+                return Err(format!(
+                    "Sai mã băm SHA-256 cho {} (mong đợi {}, thực tế {}).",
+                    asset.name, expected, actual
+                ));
+            }
+        }
+
+        if asset.name.to_lowercase().ends_with(".zip") {
+            emit_progress(&app, "verifying", 88.0, "Đang giải nén DFive Client...", Some(asset.name.clone()));
+            let extracted = std::process::Command::new("tar")
+                .args(["-xf"])
+                .arg(&dest)
+                .arg("-C")
+                .arg(&target_root)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+
+            if !extracted {
+                #[cfg(windows)]
+                {
+                    let ps_status = std::process::Command::new("powershell")
+                        .args([
+                            "-NoProfile",
+                            "-Command",
+                            &format!(
+                                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                                dest.display().to_string().replace('\'', "''"),
+                                target_root.display().to_string().replace('\'', "''")
+                            ),
+                        ])
+                        .status()
+                        .map_err(|e| format!("Không thể giải nén {}: {e}", asset.name))?;
+                    if !ps_status.success() {
+                        return Err(format!("Giải nén {} thất bại.", asset.name));
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    return Err(format!("Không thể giải nén {}.", asset.name));
+                }
+            }
+
+            let _ = fs::remove_file(&dest);
+        }
     }
 
     let _ = fs::write(&version_file, &release.tag_name);

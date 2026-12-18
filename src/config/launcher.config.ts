@@ -32,7 +32,7 @@ export const LAUNCHER_CONFIG = {
   updater: {
     defaultMode: "github" as "github" | "cdn",
     githubReleasesUrl:
-      "https://api.github.com/repos/hakewgming/Launcher_DFive/releases/latest",
+      "https://api.github.com/repos/hakewgming/DFive-Cfx/releases/latest",
     cdnManifestUrl: "https://cdn.dfive.vn/updates/manifest.json",
   },
 

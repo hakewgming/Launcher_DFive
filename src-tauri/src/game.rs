@@ -195,10 +195,18 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     let client_dir = PathBuf::from(&req.client_path);
     sync_client_ini(&client_dir, &req.gta_path)?;
 
-    let exe_path = client_dir.join("DFive.exe");
+    let exe_candidates = [
+        client_dir.join("DFive.exe"),
+        client_dir.join("FiveM.exe"),
+        client_dir.join("DFive.app").join("DFive.exe"),
+        client_dir.join("DFive.app").join("FiveM.exe"),
+    ];
 
-    if exe_path.exists() {
+    if let Some(exe_path) = exe_candidates.into_iter().find(|p| p.exists()) {
         let mut cmd = Command::new(&exe_path);
+        if let Some(parent) = exe_path.parent() {
+            cmd.current_dir(parent);
+        }
         cmd.arg("+connect").arg(&req.server_address);
 
         if let Some(ref username) = req.username {
@@ -240,7 +248,7 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     #[cfg(not(windows))]
     {
         Err(format!(
-            "Không tìm thấy DFive.exe trong {}. Vui lòng chạy Auto-Update hoặc kiểm tra thư mục Client.",
+            "Không tìm thấy DFive.exe hoặc FiveM.exe trong {}. Vui lòng chạy Auto-Update hoặc kiểm tra thư mục Client.",
             req.client_path
         ))
     }
