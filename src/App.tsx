@@ -34,6 +34,7 @@ import {
   saveSettings,
   startAntiCheatWatchdog,
   updateDiscordPresence,
+  windowMinimize,
   windowStartDragging,
 } from "@/services/tauriBridge";
 import type {
