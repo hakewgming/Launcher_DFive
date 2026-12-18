@@ -190,6 +190,46 @@ fn sync_client_ini(client_dir: &Path, gta_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn append_launch_log(client_dir: &Path, line: &str) {
+    use std::io::Write;
+    let log_path = client_dir.join("launcher_launch.log");
+    let ts = chrono::Utc::now().to_rfc3339();
+    let entry = format!("[{ts}] {line}\n");
+    eprint!("{entry}");
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+        let _ = f.write_all(entry.as_bytes());
+    }
+}
+
+fn read_latest_cfx_log_tail(client_dir: &Path, max_lines: usize) -> Option<String> {
+    let logs_dir = client_dir.join("logs");
+    let mut latest: Option<(std::time::SystemTime, PathBuf)> = None;
+    if let Ok(entries) = fs::read_dir(&logs_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.starts_with("citizenfx_log_") && name.ends_with(".log") {
+                if let Ok(meta) = entry.metadata() {
+                    if let Ok(mtime) = meta.modified() {
+                        if latest.as_ref().map(|(t, _)| mtime > *t).unwrap_or(true) {
+                            latest = Some((mtime, p));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let (_, path) = latest?;
+    let content = fs::read_to_string(&path).ok()?;
+    let lines: Vec<&str> = content.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    Some(format!(
+        "Latest log ({}):\n{}",
+        path.display(),
+        lines[start..].join("\n")
+    ))
+}
+
 #[tauri::command]
 pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     let client_dir = PathBuf::from(&req.client_path);
@@ -204,18 +244,24 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
 
     if let Some(exe_path) = exe_candidates.into_iter().find(|p| p.exists()) {
         let mut cmd = Command::new(&exe_path);
-        if let Some(parent) = exe_path.parent() {
-            cmd.current_dir(parent);
-        }
+        let work_dir = exe_path.parent().unwrap_or(&client_dir).to_path_buf();
+        cmd.current_dir(&work_dir);
 
-        // IMPORTANT: extra flags (e.g. -windowed) MUST come BEFORE +connect,
-        // otherwise Cfx's console parser passes them as extra arguments to `connect`
-        // and rejects it with "Argument count mismatch (passed 2, wanted 1)".
+        // Filter out legacy `-windowed` (not a FiveM.exe CLI flag; GTA V windowed mode is controlled via settings/Alt+Enter)
+        // and place all valid extra args BEFORE `+connect` so Cfx never throws Argument count mismatch.
+        let mut args: Vec<String> = Vec::new();
         for extra_arg in req.launch_args.split_whitespace() {
-            cmd.arg(extra_arg);
+            if extra_arg.eq_ignore_ascii_case("-windowed") {
+                continue;
+            }
+            args.push(extra_arg.to_string());
         }
+        args.push("+connect".to_string());
+        args.push(req.server_address.clone());
 
-        cmd.arg("+connect").arg(&req.server_address);
+        for a in &args {
+            cmd.arg(a);
+        }
 
         if let Some(ref username) = req.username {
             if !username.trim().is_empty() {
@@ -228,11 +274,62 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
             }
         }
 
-        cmd.spawn()
-            .map_err(|e| format!("Không thể khởi chạy {}: {e}", exe_path.display()))?;
+        let cmd_preview = format!("\"{}\" {}", exe_path.display(), args.join(" "));
+        append_launch_log(
+            &client_dir,
+            &format!("Launching Cfx client: {cmd_preview} (cwd={})", work_dir.display()),
+        );
+
+        let mut child = cmd.spawn().map_err(|e| {
+            let msg = format!("Không thể khởi chạy {}: {e}", exe_path.display());
+            append_launch_log(&client_dir, &msg);
+            msg
+        })?;
+        let pid = child.id();
+        append_launch_log(&client_dir, &format!("Spawned PID={pid}"));
+
+        // Background diagnostic watcher: verify exit code & GTAProcess liveness instead of silent disappearance
+        let watch_dir = client_dir.clone();
+        std::thread::spawn(move || {
+            for &delay_secs in &[3u64, 10u64, 20u64] {
+                std::thread::sleep(std::time::Duration::from_secs(delay_secs));
+                if let Ok(Some(status)) = child.try_wait() {
+                    append_launch_log(
+                        &watch_dir,
+                        &format!("Bootstrap PID={pid} exited with status={status}"),
+                    );
+                }
+                let mut sys = sysinfo::System::new();
+                sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+                let alive: Vec<String> = sys
+                    .processes()
+                    .values()
+                    .filter_map(|p| {
+                        let name = p.name().to_string_lossy().to_lowercase();
+                        if name.contains("fivem") || name.contains("gtaprocess") || name.contains("gta5") {
+                            Some(format!("{} (pid={})", p.name().to_string_lossy(), p.pid()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+
+                append_launch_log(
+                    &watch_dir,
+                    &format!("Watch (+{delay_secs}s) alive game processes: {:?}", alive),
+                );
+
+                if alive.is_empty() {
+                    if let Some(tail) = read_latest_cfx_log_tail(&watch_dir, 15) {
+                        append_launch_log(&watch_dir, &format!("Game exited early! {tail}"));
+                    }
+                    break;
+                }
+            }
+        });
 
         return Ok(format!(
-            "Đã khởi chạy {} và kết nối tới {}",
+            "Đã khởi chạy {} (PID {pid}) → {}",
             exe_path.display(),
             req.server_address
         ));
@@ -240,6 +337,7 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
 
     // Fallback: launch via registered URL protocol (dfive://connect/<addr>)
     let uri = format!("{}://connect/{}", req.protocol, req.server_address);
+    append_launch_log(&client_dir, &format!("Fallback protocol launch: {uri}"));
     #[cfg(windows)]
     {
         Command::new("cmd")

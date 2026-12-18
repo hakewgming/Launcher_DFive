@@ -27,7 +27,7 @@ pub struct LauncherSettings {
 }
 
 fn default_launch_args() -> String {
-    String::from("-windowed")
+    String::new()
 }
 fn default_language() -> String {
     String::from("vi")
