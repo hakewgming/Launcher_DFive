@@ -3,6 +3,7 @@ import {
   Loader2,
   Play,
   Settings2,
+  ShieldCheck,
   Users,
   Zap,
 } from "lucide-react";
@@ -86,6 +87,10 @@ export function HeroSection({
         </div>
 
         <span className="hero-category-badge">{badgeText}</span>
+        <span className="hero-guard-pill" title="DFive Guard Anti-Cheat & Integrity Protection">
+          <ShieldCheck size={13} />
+          <span>DFIVE GUARD</span>
+        </span>
       </div>
 
       <div>
@@ -169,9 +174,36 @@ export function HeroSection({
         </button>
       </div>
 
-      <div className="update-status-caption">
-        {isUpdating ? updateProgress.message : ""}
-      </div>
+      {isUpdating ? (
+        <div className="hero-sync-panel">
+          <div className="hero-sync-meta">
+            <span className="hero-sync-msg">
+              {updateProgress.message ||
+                (language === "vi"
+                  ? "Đang đồng bộ DFive Client..."
+                  : "Syncing DFive Client...")}
+            </span>
+            <span className="hero-sync-pct">
+              {Math.round(updateProgress.progress)}%
+            </span>
+          </div>
+          <div className="hero-sync-track">
+            <div
+              className="hero-sync-fill"
+              style={{ width: `${Math.max(4, Math.round(updateProgress.progress))}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="hero-ecosystem-footnote">
+          <ShieldCheck size={13} color="#22c55e" />
+          <span>
+            {language === "vi"
+              ? "DFive Client • Tự động cập nhật & Kết nối trực tiếp"
+              : "DFive Client • Auto-Sync & Direct Connect"}
+          </span>
+        </div>
+      )}
     </section>
   );
 }
