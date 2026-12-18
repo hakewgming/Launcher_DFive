@@ -233,6 +233,35 @@ fn read_latest_cfx_log_tail(client_dir: &Path, max_lines: usize) -> Option<Strin
 #[tauri::command]
 pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
     let client_dir = PathBuf::from(&req.client_path);
+
+    // Single-instance guard: launching a 2nd FiveM.exe while the game is already running crashes with 0xc0000005.
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let running: Vec<String> = sys
+        .processes()
+        .values()
+        .filter_map(|p| {
+            let name = p.name().to_string_lossy().to_lowercase();
+            if name == "fivem.exe"
+                || name == "dfive.exe"
+                || name.contains("gameprocess")
+                || name.contains("gtaprocess")
+            {
+                Some(format!("{} (pid={})", p.name().to_string_lossy(), p.pid()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if !running.is_empty() {
+        let msg = format!(
+            "DFive Client đang chạy ({}). Vui lòng kiểm tra cửa sổ game hoặc đóng tiến trình cũ trước khi bấm Play lại.",
+            running.join(", ")
+        );
+        append_launch_log(&client_dir, &format!("Blocked duplicate launch: {msg}"));
+        return Err(msg);
+    }
+
     sync_client_ini(&client_dir, &req.gta_path)?;
 
     let exe_candidates = [
