@@ -602,6 +602,11 @@ export default function App() {
         authToken,
       });
       showToast(result);
+      // HoYoPlay / Riot Client handoff: silence launcher BGM & minimize launcher as DFive Client takes focus
+      launcherAudio.setBgmAllowed(false);
+      window.setTimeout(() => {
+        void windowMinimize();
+      }, 1200);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
