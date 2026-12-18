@@ -1263,20 +1263,13 @@ pub async fn deploy_recipe(
     }
 
     let cfg_raw = fs::read_to_string(&cfg_path).map_err(|e| e.to_string())?;
-    let mut cfg_final = interpolate_vars(&cfg_raw, &vars);
-    // Enforce DFive standalone isolation: hide server completely from official FiveM master list
-    if cfg_final.contains("#sv_master1 \"\"") {
-        cfg_final = cfg_final.replace("#sv_master1 \"\"", "sv_master1 \"\"");
-    } else if cfg_final.contains("# sv_master1 \"\"") {
-        cfg_final = cfg_final.replace("# sv_master1 \"\"", "sv_master1 \"\"");
-    } else if !cfg_final
-        .lines()
-        .any(|l| l.trim().starts_with("sv_master1"))
-    {
-        cfg_final.push_str(
-            "\n# DFive Private Standalone Launcher — ẩn hoàn toàn khỏi danh sách server FiveM gốc\nsv_master1 \"\"\n",
-        );
-    }
+    let cfg_final = finalize_server_cfg(
+        &cfg_raw,
+        &vars,
+        req.sv_license.trim(),
+        req.max_clients,
+        &summary.onesync,
+    );
     fs::write(&cfg_path, cfg_final).map_err(|e| e.to_string())?;
 
     // Verify resources/ contains actual scripts
@@ -1362,3 +1355,112 @@ pub fn use_existing_server_data(
         message: format!("Đã gắn thư mục Server Data sẵn có ({} scripts).", resources.len()),
     })
 }
+
+/// Finalizes `server.cfg` after recipe execution:
+/// - Substitutes all `{{varName}}` placeholders
+/// - If `sv_license` is empty (DFive-Cfx standalone mode), comments out `sv_licenseKey` cleanly
+/// - If `sv_license` is non-empty, keeps `sv_licenseKey "<value>"` intact
+/// - Ensures `sv_maxclients`, `onesync`, and `sv_master1 ""` are properly configured
+fn finalize_server_cfg(
+    cfg_raw: &str,
+    vars: &HashMap<String, String>,
+    sv_license: &str,
+    max_clients: u32,
+    onesync: &str,
+) -> String {
+    let mut cfg_final = interpolate_vars(cfg_raw, vars);
+
+    if sv_license.trim().is_empty() {
+        let mut lines: Vec<String> = Vec::new();
+        for line in cfg_final.lines() {
+            let trimmed = line.trim_start();
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.starts_with("sv_licensekey") && !trimmed.starts_with('#') {
+                lines.push(
+                    "# sv_licenseKey \"\" # Không bắt buộc trên DFive-Cfx độc lập".to_string(),
+                );
+            } else {
+                lines.push(line.to_string());
+            }
+        }
+        cfg_final = lines.join("\n");
+        if cfg_raw.ends_with('\n') {
+            cfg_final.push('\n');
+        }
+    }
+
+    if !cfg_final
+        .lines()
+        .any(|l| l.trim_start().to_ascii_lowercase().starts_with("sv_maxclients"))
+    {
+        cfg_final.push_str(&format!("\nsv_maxclients {max_clients}\n"));
+    }
+
+    if !onesync.trim().is_empty()
+        && !cfg_final
+            .lines()
+            .any(|l| l.trim_start().to_ascii_lowercase().starts_with("set onesync"))
+    {
+        cfg_final.push_str(&format!("set onesync {}\n", onesync.trim()));
+    }
+
+    // Enforce DFive standalone isolation: hide server completely from official FiveM master list
+    if cfg_final.contains("#sv_master1 \"\"") {
+        cfg_final = cfg_final.replace("#sv_master1 \"\"", "sv_master1 \"\"");
+    } else if cfg_final.contains("# sv_master1 \"\"") {
+        cfg_final = cfg_final.replace("# sv_master1 \"\"", "sv_master1 \"\"");
+    } else if !cfg_final
+        .lines()
+        .any(|l| l.trim().starts_with("sv_master1"))
+    {
+        cfg_final.push_str(
+            "\n# DFive Private Standalone Launcher — ẩn hoàn toàn khỏi danh sách server FiveM gốc\nsv_master1 \"\"\n",
+        );
+    }
+
+    cfg_final
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finalize_server_cfg_comments_out_empty_sv_license_and_keeps_maxclients_1000() {
+        let template = "\
+{{serverEndpoints}}
+sv_maxclients {{maxClients}}
+set steam_webApiKey \"none\"
+sv_licenseKey \"{{svLicense}}\"
+#sv_master1 \"\"
+";
+        let mut vars = HashMap::new();
+        vars.insert(
+            "serverEndpoints".to_string(),
+            "endpoint_add_tcp \"0.0.0.0:30120\"\nendpoint_add_udp \"0.0.0.0:30120\"".to_string(),
+        );
+        vars.insert("maxClients".to_string(), "1000".to_string());
+        vars.insert("svLicense".to_string(), "".to_string());
+
+        let out = finalize_server_cfg(template, &vars, "", 1000, "on");
+        assert!(out.contains("# sv_licenseKey \"\" # Không bắt buộc trên DFive-Cfx độc lập"));
+        assert!(!out.lines().any(|l| l.trim_start().starts_with("sv_licenseKey")));
+        assert!(out.contains("sv_maxclients 1000"));
+        assert!(out.contains("endpoint_add_tcp \"0.0.0.0:30120\""));
+        assert!(out.contains("set onesync on"));
+        assert!(out.contains("sv_master1 \"\""));
+    }
+
+    #[test]
+    fn finalize_server_cfg_preserves_non_empty_sv_license() {
+        let template = "sv_maxclients {{maxClients}}\nsv_licenseKey \"{{svLicense}}\"\n";
+        let mut vars = HashMap::new();
+        vars.insert("maxClients".to_string(), "64".to_string());
+        vars.insert("svLicense".to_string(), "cfxk_test_123".to_string());
+
+        let out = finalize_server_cfg(template, &vars, "cfxk_test_123", 64, "on");
+        assert!(out.contains("sv_licenseKey \"cfxk_test_123\""));
+        assert!(out.contains("sv_maxclients 64"));
+    }
+}
+

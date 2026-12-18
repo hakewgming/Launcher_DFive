@@ -59,7 +59,7 @@ export const TRANSLATIONS = {
       sendCmd: "Gửi",
       resourcesCount: (n: number) => `${n} resources đã cài`,
       cfgParamsTitle: "Cấu hình server.cfg tự động",
-      licensePlaceholder: "Cfx License Key (tùy chọn khi chạy local)",
+      licensePlaceholder: "Để trống nếu dùng DFive-Cfx (chỉ nhập khi chạy FXServer gốc)",
       mysqlPlaceholder: "mysql://root@localhost/dfive?charset=utf8mb4",
     },
     updates: {
@@ -178,7 +178,7 @@ export const TRANSLATIONS = {
       sendCmd: "Send",
       resourcesCount: (n: number) => `${n} resources installed`,
       cfgParamsTitle: "Automatic server.cfg Configuration",
-      licensePlaceholder: "Cfx License Key (optional for local dev)",
+      licensePlaceholder: "Leave empty for DFive-Cfx standalone (only needed for vanilla FXServer)",
       mysqlPlaceholder: "mysql://root@localhost/dfive?charset=utf8mb4",
     },
     updates: {
