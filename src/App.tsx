@@ -30,6 +30,7 @@ import {
   listenAntiCheatViolations,
   loadSettings,
   runAntiCheatScan,
+  runAutoUpdate,
   saveSettings,
   startAntiCheatWatchdog,
   updateDiscordPresence,
@@ -545,6 +546,17 @@ export default function App() {
 
     try {
       setIsLaunching(true);
+      if (settings.autoUpdateOnPlay) {
+        const updaterMode = LAUNCHER_CONFIG.updater.defaultMode;
+        const updaterUrl =
+          updaterMode === "cdn"
+            ? LAUNCHER_CONFIG.updater.cdnManifestUrl
+            : LAUNCHER_CONFIG.updater.githubReleasesUrl;
+        await runAutoUpdate(updaterMode, updaterUrl, settings.clientPath, (p) => {
+          setUpdateProgress(p);
+        });
+      }
+
       const acScan = await runAntiCheatScan(
         settings.gtaPath,
         settings.clientPath
