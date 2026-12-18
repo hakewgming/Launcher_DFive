@@ -207,6 +207,14 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
         if let Some(parent) = exe_path.parent() {
             cmd.current_dir(parent);
         }
+
+        // IMPORTANT: extra flags (e.g. -windowed) MUST come BEFORE +connect,
+        // otherwise Cfx's console parser passes them as extra arguments to `connect`
+        // and rejects it with "Argument count mismatch (passed 2, wanted 1)".
+        for extra_arg in req.launch_args.split_whitespace() {
+            cmd.arg(extra_arg);
+        }
+
         cmd.arg("+connect").arg(&req.server_address);
 
         if let Some(ref username) = req.username {
@@ -218,10 +226,6 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
             if !token.trim().is_empty() {
                 cmd.env("DFIVE_AUTH_TOKEN", token);
             }
-        }
-
-        for extra_arg in req.launch_args.split_whitespace() {
-            cmd.arg(extra_arg);
         }
 
         cmd.spawn()
