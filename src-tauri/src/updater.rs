@@ -70,10 +70,17 @@ async fn download_to_file(
     file_label: &str,
     base_pct: f64,
     span_pct: f64,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Không thể tạo thư mục: {e}"))?;
     }
+
+    let tmp_path = dest.with_extension(format!(
+        "{}.tmp",
+        dest.extension().and_then(|e| e.to_str()).unwrap_or("part")
+    ));
+    let _ = fs::remove_file(&tmp_path);
+    let _ = fs::remove_file(dest);
 
     let resp = client
         .get(url)
@@ -88,13 +95,23 @@ async fn download_to_file(
 
     let total = resp.content_length().unwrap_or(0);
     let mut downloaded = 0u64;
-    let mut file = fs::File::create(dest).map_err(|e| format!("Không thể ghi file: {e}"))?;
+    let mut file = fs::File::create(&tmp_path).map_err(|e| format!("Không thể ghi file tạm: {e}"))?;
     let mut stream = resp.bytes_stream();
 
     while let Some(chunk) = stream.next().await {
-        let data = chunk.map_err(|e| format!("Lỗi luồng dữ liệu: {e}"))?;
-        file.write_all(&data)
-            .map_err(|e| format!("Lỗi ghi dữ liệu: {e}"))?;
+        let data = match chunk {
+            Ok(d) => d,
+            Err(e) => {
+                drop(file);
+                let _ = fs::remove_file(&tmp_path);
+                return Err(format!("Lỗi luồng dữ liệu khi tải {file_label}: {e}"));
+            }
+        };
+        if let Err(e) = file.write_all(&data) {
+            drop(file);
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("Lỗi ghi dữ liệu {file_label}: {e}"));
+        }
         downloaded += data.len() as u64;
 
         let pct = if total > 0 {
@@ -112,7 +129,16 @@ async fn download_to_file(
         );
     }
 
-    Ok(())
+    file.flush()
+        .map_err(|e| format!("Lỗi flush dữ liệu {file_label}: {e}"))?;
+    drop(file);
+
+    fs::rename(&tmp_path, dest).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("Không thể hoàn tất file {file_label}: {e}")
+    })?;
+
+    Ok(downloaded)
 }
 
 #[tauri::command]
@@ -228,6 +254,7 @@ pub async fn run_auto_update(
         .find(|a| a.name.eq_ignore_ascii_case("manifest.json"));
 
     let mut expected_zip_sha256: Option<String> = None;
+    let mut expected_zip_size: Option<u64> = None;
     if let Some(m_asset) = manifest_asset {
         let manifest_path = target_root.join("manifest.json");
         if download_to_file(
@@ -249,6 +276,10 @@ pub async fn run_auto_update(
                         .and_then(|a| a.get("sha256"))
                         .and_then(|s| s.as_str())
                         .map(|s| s.to_string());
+                    expected_zip_size = val
+                        .get("archive")
+                        .and_then(|a| a.get("size"))
+                        .and_then(|n| n.as_u64());
                 }
             }
         }
@@ -256,7 +287,7 @@ pub async fn run_auto_update(
 
     if let Some(asset) = client_asset {
         let dest = target_root.join(&asset.name);
-        download_to_file(
+        let actual_size = download_to_file(
             &client,
             &asset.browser_download_url,
             &dest,
@@ -267,14 +298,28 @@ pub async fn run_auto_update(
         )
         .await?;
 
+        if let Some(expected_size) = expected_zip_size {
+            if actual_size != expected_size {
+                let _ = fs::remove_file(&dest);
+                return Err(format!(
+                    "Sai dung lượng gói {} (expected_size={} bytes, actual_size={} bytes). File tạm đã được xóa, vui lòng thử lại.",
+                    asset.name, expected_size, actual_size
+                ));
+            }
+        }
+
         if let Some(ref expected) = expected_zip_sha256 {
             emit_progress(&app, "verifying", 82.0, "Đang xác minh SHA-256 gói Client...", Some(asset.name.clone()));
             let actual = sha256_file(&dest)?;
             if !actual.eq_ignore_ascii_case(expected) {
                 let _ = fs::remove_file(&dest);
+                let size_info = match expected_zip_size {
+                    Some(exp) => format!("expected_size={exp}, actual_size={actual_size}"),
+                    None => format!("actual_size={actual_size}"),
+                };
                 return Err(format!(
-                    "Sai mã băm SHA-256 cho {} (mong đợi {}, thực tế {}).",
-                    asset.name, expected, actual
+                    "Sai mã băm SHA-256 cho {} (mong đợi {}, thực tế {}; {}).",
+                    asset.name, expected, actual, size_info
                 ));
             }
         }
