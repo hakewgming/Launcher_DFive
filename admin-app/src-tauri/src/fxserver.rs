@@ -115,10 +115,21 @@ impl FxServerState {
         )
     }
 
-    pub async fn bridge_allow_ip(&self, ip: &str, username: &str, ttl_secs: u64) -> bool {
+    pub async fn bridge_allow_ip(
+        &self,
+        ip: &str,
+        account_id: u64,
+        username: &str,
+        ttl_secs: u64,
+    ) -> bool {
         self.bridge_post(
             "/allow-ip",
-            serde_json::json!({ "ip": ip, "username": username, "ttl": ttl_secs }),
+            serde_json::json!({
+                "ip": ip,
+                "account_id": account_id,
+                "username": username,
+                "ttl": ttl_secs
+            }),
         )
         .await
     }
@@ -964,18 +975,28 @@ const DFIVE_BRIDGE_MANIFEST: &str = r#"fx_version 'cerulean'
 games { 'gta5', 'rdr3' }
 
 author 'DFive Admin'
-description 'Internal DFive Admin HTTP Bridge (live resource & console control)'
-version '1.0.0'
+description 'Internal DFive Admin HTTP Bridge & DFive Account Identity Provider'
+version '1.1.0'
 
 server_only 'yes'
 server_script 'server.lua'
+
+server_exports {
+    'GetPlayerLicense',
+    'GetPlayerAccount'
+}
 "#;
 
 const DFIVE_BRIDGE_SERVER_LUA: &str = r#"local allowedIps = {}
+local playerAccounts = {}
 local requireLauncherAuth = true
 
 local function getToken()
     return GetConvar('dfive_bridge_token', '')
+end
+
+local function isDevMode()
+    return GetConvarInt('dfive_ac_dev_mode', 0) == 1
 end
 
 local function isAuthorized(req)
@@ -991,6 +1012,67 @@ local function normalizeIp(raw)
     local ip = tostring(raw):gsub('^::ffff:', '')
     ip = ip:gsub(':%d+$', '')
     return ip
+end
+
+local function sanitizeIdPart(raw, maxLen)
+    local s = tostring(raw or ''):lower():gsub('[^a-z0-9_]', '')
+    if s == '' then return '' end
+    if maxLen and #s > maxLen then
+        s = s:sub(1, maxLen)
+    end
+    return s
+end
+
+-- Stable 32-bit FNV-1a hex hash (8 chars) for dev fallback
+local function hashHex(str)
+    local hash = 2166136261
+    local s = tostring(str or 'unknown')
+    for i = 1, #s do
+        hash = (hash ~ s:byte(i)) & 0xffffffff
+        hash = (hash * 16777619) & 0xffffffff
+    end
+    return string.format('%08x', hash)
+end
+
+-- Always returns "license:dfive_<id>" lowercase, no spaces, <= 50 chars (fits MySQL VARCHAR(50))
+local function buildDFiveLicense(accountId, username)
+    local idPart = ''
+    if accountId ~= nil and tostring(accountId) ~= '' and tostring(accountId) ~= '0' then
+        idPart = sanitizeIdPart(accountId, 36)
+    end
+    if idPart == '' and username ~= nil and tostring(username) ~= '' then
+        idPart = sanitizeIdPart(username, 36)
+    end
+    if idPart == '' then return nil end
+    local lic = 'license:dfive_' .. idPart
+    if #lic > 50 then
+        lic = lic:sub(1, 50)
+    end
+    return lic
+end
+
+local function resolveDevFallbackLicense(src)
+    local ids = GetPlayerIdentifiers(src) or {}
+    local steamId, discordId
+    for _, id in ipairs(ids) do
+        if type(id) == 'string' then
+            if id:sub(1, 6) == 'steam:' then
+                steamId = id:sub(7)
+            elseif id:sub(1, 8) == 'discord:' then
+                discordId = id:sub(9)
+            end
+        end
+    end
+    if steamId and steamId ~= '' then
+        return ('license:dfive_dev_s_' .. sanitizeIdPart(steamId, 30)):sub(1, 50)
+    end
+    if discordId and discordId ~= '' then
+        return ('license:dfive_dev_d_' .. sanitizeIdPart(discordId, 30)):sub(1, 50)
+    end
+    local endpoint = normalizeIp(GetPlayerEndpoint(src))
+    local pName = GetPlayerName(src) or ''
+    local seed = (pName ~= '' and (pName .. '@' .. endpoint)) or endpoint
+    return 'license:dfive_dev_' .. hashHex(seed)
 end
 
 local function listResources()
@@ -1009,23 +1091,149 @@ local function listResources()
     return items
 end
 
--- Deep FXServer Sync: only allow players who logged in via official DFive Launcher
+local function getPlayerAccount(src)
+    if src == nil then return nil end
+    local key = tostring(src)
+    local rec = playerAccounts[key]
+    if rec and rec.license then
+        return rec
+    end
+
+    -- Late lookup by IP in case a resource queries before playerConnecting finished storing
+    local endpoint = normalizeIp(GetPlayerEndpoint(src))
+    local ticket = endpoint ~= '' and allowedIps[endpoint] or nil
+    if ticket and ticket.expires and os.time() <= ticket.expires then
+        local lic = buildDFiveLicense(ticket.account_id, ticket.username)
+        if lic then
+            rec = {
+                account_id = ticket.account_id,
+                username = ticket.username,
+                license = lic,
+                endpoint = endpoint,
+                is_dev_fallback = false
+            }
+            playerAccounts[key] = rec
+            return rec
+        end
+    end
+
+    if isDevMode() then
+        local fallbackLic = resolveDevFallbackLicense(src)
+        print(string.format('^3[DFive Auth][DEV] Fallback license for src=%s (%s): %s^0', key, tostring(GetPlayerName(src) or 'unknown'), fallbackLic))
+        rec = {
+            account_id = 0,
+            username = tostring(GetPlayerName(src) or 'dev'),
+            license = fallbackLic,
+            endpoint = endpoint,
+            is_dev_fallback = true
+        }
+        playerAccounts[key] = rec
+        return rec
+    end
+
+    return nil
+end
+
+local function getPlayerLicense(src)
+    local rec = getPlayerAccount(src)
+    if rec and rec.license then
+        return rec.license
+    end
+    return nil
+end
+
+exports('GetPlayerLicense', getPlayerLicense)
+exports('GetPlayerAccount', getPlayerAccount)
+
+-- Deep FXServer Sync: authenticate via DFive Launcher play ticket & bind DFive license before qb-core
 AddEventHandler('playerConnecting', function(playerName, _setKickReason, deferrals)
-    if not requireLauncherAuth then return end
     local src = source
+    local key = tostring(src)
+    local endpoint = normalizeIp(GetPlayerEndpoint(src))
+    local ticket = endpoint ~= '' and allowedIps[endpoint] or nil
+    local now = os.time()
+    local hasValidTicket = ticket and ticket.expires and now <= ticket.expires
+
+    if not requireLauncherAuth then
+        if hasValidTicket then
+            local lic = buildDFiveLicense(ticket.account_id, ticket.username)
+            if lic then
+                playerAccounts[key] = {
+                    account_id = ticket.account_id,
+                    username = ticket.username,
+                    license = lic,
+                    endpoint = endpoint,
+                    is_dev_fallback = false
+                }
+            end
+        elseif isDevMode() then
+            local fallbackLic = resolveDevFallbackLicense(src)
+            print(string.format('^3[DFive Auth][DEV] No ticket for %s (%s), using dev license %s^0', tostring(playerName), endpoint, fallbackLic))
+            playerAccounts[key] = {
+                account_id = 0,
+                username = tostring(playerName or 'dev'),
+                license = fallbackLic,
+                endpoint = endpoint,
+                is_dev_fallback = true
+            }
+        end
+        return
+    end
+
     deferrals.defer()
     Wait(50)
     deferrals.update('Đang xác thực phiên đăng nhập DFive Launcher...')
-    local endpoint = normalizeIp(GetPlayerEndpoint(src))
-    local ticket = allowedIps[endpoint]
-    local now = os.time()
-    if ticket and ticket.expires and now <= ticket.expires then
-        print(string.format('^2[DFive Auth] Cho phep ^7%s ^2(%s - TK: %s) vao server tu DFive Launcher!^0', tostring(playerName), endpoint, tostring(ticket.username)))
+
+    if hasValidTicket then
+        local lic = buildDFiveLicense(ticket.account_id, ticket.username)
+        if not lic then
+            print(string.format('^1[DFive Auth] Tu choi ^7%s ^1(%s): ve thieu dfive_account_id hop le!^0', tostring(playerName), endpoint))
+            deferrals.done('⛔ Phiên đăng nhập DFive thiếu mã tài khoản hợp lệ. Vui lòng đăng nhập lại trên DFive Launcher!')
+            return
+        end
+        playerAccounts[key] = {
+            account_id = ticket.account_id,
+            username = ticket.username,
+            license = lic,
+            endpoint = endpoint,
+            is_dev_fallback = false
+        }
+        print(string.format('^2[DFive Auth] Cho phep ^7%s ^2(%s - TK: %s - %s) vao server tu DFive Launcher!^0', tostring(playerName), endpoint, tostring(ticket.username), lic))
+        deferrals.done()
+    elseif isDevMode() then
+        local fallbackLic = resolveDevFallbackLicense(src)
+        playerAccounts[key] = {
+            account_id = 0,
+            username = tostring(playerName or 'dev'),
+            license = fallbackLic,
+            endpoint = endpoint,
+            is_dev_fallback = true
+        }
+        print(string.format('^3[DFive Auth][DEV] Bypass ticket for ^7%s ^3(%s) -> %s^0', tostring(playerName), endpoint, fallbackLic))
         deferrals.done()
     else
         print(string.format('^1[DFive Auth] Tu choi ^7%s ^1(%s): chua dang nhap qua DFive Launcher!^0', tostring(playerName), endpoint))
         deferrals.done('⛔ Bạn phải đăng nhập tài khoản và bấm CHƠI NGAY trên ứng dụng DFive Launcher chính thức để vào server!')
     end
+end)
+
+-- Remap temporary connecting source ID -> permanent server source ID
+AddEventHandler('playerJoining', function(oldId)
+    local newSrc = tostring(source)
+    local oldKey = tostring(oldId)
+    if playerAccounts[oldKey] then
+        playerAccounts[newSrc] = playerAccounts[oldKey]
+        if oldKey ~= newSrc then
+            playerAccounts[oldKey] = nil
+        end
+    else
+        -- Re-bind by IP if playerConnecting was missed
+        getPlayerAccount(source)
+    end
+end)
+
+AddEventHandler('playerDropped', function()
+    playerAccounts[tostring(source)] = nil
 end)
 
 SetHttpHandler(function(req, res)
@@ -1047,11 +1255,14 @@ SetHttpHandler(function(req, res)
             if okParse and type(payload) == 'table' and type(payload.ip) == 'string' then
                 local ip = normalizeIp(payload.ip)
                 local ttl = tonumber(payload.ttl) or 300
+                local accountId = payload.account_id or payload.accountId or payload.uid
+                local username = tostring(payload.username or 'Player')
                 allowedIps[ip] = {
-                    username = tostring(payload.username or 'Player'),
+                    account_id = accountId,
+                    username = username,
                     expires = os.time() + ttl
                 }
-                print(string.format('^5[DFive Auth] Da cap ve vao server cho %s (%s) trong %ds^0', tostring(payload.username or 'Player'), ip, ttl))
+                print(string.format('^5[DFive Auth] Da cap ve vao server cho %s (account_id=%s, ip=%s) trong %ds^0', username, tostring(accountId or 'n/a'), ip, ttl))
             end
             res.writeHead(200, { ['Content-Type'] = 'application/json' })
             res.send(json.encode({ ok = true }))
@@ -1207,14 +1418,6 @@ pub fn spawn_fxserver_internal(
 
     let mut child = Command::new(&exe)
         .current_dir(&work_dir)
-        .arg("+exec")
-        .arg("server.cfg")
-        .arg("+set")
-        .arg("sv_master1")
-        .arg("")
-        .arg("+set")
-        .arg("onesync")
-        .arg(&onesync_val)
         .arg("+add_ace")
         .arg("resource.dfive_bridge")
         .arg("command")
@@ -1224,6 +1427,14 @@ pub fn spawn_fxserver_internal(
         .arg(&bridge_secret)
         .arg("+ensure")
         .arg("dfive_bridge")
+        .arg("+exec")
+        .arg("server.cfg")
+        .arg("+set")
+        .arg("sv_master1")
+        .arg("")
+        .arg("+set")
+        .arg("onesync")
+        .arg(&onesync_val)
         .arg("+set")
         .arg("rcon_password")
         .arg(&rcon_secret)
