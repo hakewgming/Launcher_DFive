@@ -26,6 +26,7 @@ import {
   detectGtaPath,
   fetchServerStatus,
   installAppSelfUpdate,
+  killStuckClient,
   launchGame,
   listenAntiCheatViolations,
   loadSettings,
@@ -95,6 +96,7 @@ export default function App() {
   const [isLaunching, setIsLaunching] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [stuckClientMsg, setStuckClientMsg] = useState<string | null>(null);
   const [authToken, setAuthToken] = useState<string>(() => getSavedAuthToken());
   const [authUser, setAuthUser] = useState<AuthUserInfo | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -603,18 +605,35 @@ export default function App() {
         authToken,
       });
       showToast(result);
+      setStuckClientMsg(null);
       // HoYoPlay / Riot Client handoff: silence launcher BGM & minimize launcher as DFive Client takes focus
       launcherAudio.setBgmAllowed(false);
       window.setTimeout(() => {
         void windowMinimize();
       }, 1200);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("DFive Client đang chạy")) {
+        setStuckClientMsg(msg);
+      } else {
+        showToast(msg);
+      }
     } finally {
       setIsLaunching(false);
       window.setTimeout(() => {
         setUpdateProgress({ stage: "idle", progress: 0, message: "" });
       }, 900);
+    }
+  };
+
+  const handleKillAndRelaunch = async () => {
+    try {
+      setStuckClientMsg(null);
+      const res = await killStuckClient(settings.clientPath);
+      showToast(res);
+      await handlePlay();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -778,6 +797,49 @@ export default function App() {
         />
       )}
 
+          {stuckClientMsg && (
+            <div
+              className="toast-banner"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+                maxWidth: "760px",
+              }}
+            >
+              <span>{stuckClientMsg}</span>
+              <button
+                type="button"
+                onClick={() => void handleKillAndRelaunch()}
+                style={{
+                  background: "linear-gradient(135deg, #ff7a18, #ffb347)",
+                  color: "#0b0e16",
+                  border: "none",
+                  borderRadius: "9999px",
+                  padding: "6px 14px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Đóng tiến trình treo &amp; Chạy lại
+              </button>
+              <button
+                type="button"
+                onClick={() => setStuckClientMsg(null)}
+                style={{
+                  background: "rgba(255,255,255,0.1)",
+                  color: "#f8fafc",
+                  border: "1px solid rgba(255,255,255,0.2)",
+                  borderRadius: "9999px",
+                  padding: "6px 12px",
+                  cursor: "pointer",
+                }}
+              >
+                Đóng
+              </button>
+            </div>
+          )}
           {toast && <div className="toast-banner">{toast}</div>}
         </main>
       )}

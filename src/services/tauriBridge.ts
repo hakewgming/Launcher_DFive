@@ -187,6 +187,14 @@ export async function launchGame(params: {
   });
 }
 
+export async function killStuckClient(clientPath: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Vui lòng chạy từ ứng dụng Desktop DFive Launcher (.exe).");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("kill_stuck_client", { clientPath });
+}
+
 export interface DiscordPresencePayload {
   enabled: boolean;
   appId: string;

@@ -231,7 +231,38 @@ fn read_latest_cfx_log_tail(client_dir: &Path, max_lines: usize) -> Option<Strin
 }
 
 #[tauri::command]
+pub fn kill_stuck_client(client_path: String) -> Result<String, String> {
+    let client_dir = PathBuf::from(&client_path);
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let mut killed: Vec<String> = Vec::new();
+    for p in sys.processes().values() {
+        let name = p.name().to_string_lossy().to_lowercase();
+        if name == "fivem.exe"
+            || name == "dfive.exe"
+            || name.starts_with("fivem_")
+            || name.contains("gameprocess")
+            || name.contains("gtaprocess")
+        {
+            if p.kill() {
+                killed.push(format!("{} (pid={})", p.name().to_string_lossy(), p.pid()));
+            }
+        }
+    }
+    append_launch_log(
+        &client_dir,
+        &format!("kill_stuck_client terminated {} process(es): {:?}", killed.len(), killed),
+    );
+    if !killed.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+    Ok(format!("Đã đóng {} tiến trình cũ.", killed.len()))
+}
+
+#[tauri::command]
 pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
+    use std::process::Stdio;
+
     let client_dir = PathBuf::from(&req.client_path);
 
     // Single-instance guard: launching a 2nd FiveM.exe while the game is already running crashes with 0xc0000005.
@@ -275,6 +306,10 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
         let mut cmd = Command::new(&exe_path);
         let work_dir = exe_path.parent().unwrap_or(&client_dir).to_path_buf();
         cmd.current_dir(&work_dir);
+        // Clean detached stdio (never CREATE_NO_WINDOW / SW_HIDE, never unread Stdio::piped)
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
 
         // Filter out legacy `-windowed` (not a FiveM.exe CLI flag; GTA V windowed mode is controlled via settings/Alt+Enter)
         // and place all valid extra args BEFORE `+connect` so Cfx never throws Argument count mismatch.

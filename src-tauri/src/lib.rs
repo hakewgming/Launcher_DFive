@@ -45,6 +45,7 @@ pub fn run() {
             game::detect_gta_path,
             game::validate_gta_path,
             game::clear_client_cache,
+            game::kill_stuck_client,
             game::launch_game,
             server::fetch_server_status,
             updater::run_auto_update,
