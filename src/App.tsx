@@ -638,6 +638,27 @@ export default function App() {
     }
   };
 
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return localStorage.getItem("dfive_theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem("dfive_theme", theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
   const [bgVideoEnabled, setBgVideoEnabled] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement>(null);
@@ -886,6 +907,8 @@ export default function App() {
         <SettingsOverlay
           language={settings.language}
           settings={settings}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
           authUser={authUser}
           isClearingCache={isClearingCache}
           onChangePassword={handleChangePassword}

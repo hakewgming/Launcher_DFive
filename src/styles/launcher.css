@@ -3814,3 +3814,402 @@ body,
 .riot-patch-ver {
   font-size: 13.5px;
 }
+
+
+/* ============================================================================
+   DFive Launcher — Dark / Light Mode Theme System (data-theme CSS Variables)
+   ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  --df-bg: #0f1115;
+  --df-surface: rgba(18, 22, 30, 0.88);
+  --df-surface-solid: #151821;
+  --df-surface-elevated: rgba(15, 18, 25, 0.96);
+  --df-surface-subtle: rgba(255, 255, 255, 0.05);
+  --df-surface-hover: rgba(255, 255, 255, 0.10);
+  --df-text: #ffffff;
+  --df-text-sub: #cbd5e1;
+  --df-text-muted: #94a3b8;
+  --df-border: rgba(255, 255, 255, 0.12);
+  --df-border-strong: rgba(255, 255, 255, 0.22);
+  --df-tooltip-bg: rgba(12, 15, 22, 0.95);
+  --df-tooltip-text: #f8fafc;
+  --df-scrollbar: rgba(255, 255, 255, 0.20);
+  --df-input-bg: rgba(8, 10, 16, 0.72);
+}
+
+[data-theme="light"] {
+  --df-bg: #f4f6f9;
+  --df-surface: rgba(255, 255, 255, 0.92);
+  --df-surface-solid: #ffffff;
+  --df-surface-elevated: rgba(255, 255, 255, 0.97);
+  --df-surface-subtle: rgba(15, 23, 42, 0.05);
+  --df-surface-hover: rgba(15, 23, 42, 0.09);
+  --df-text: #0f172a;
+  --df-text-sub: #475569;
+  --df-text-muted: #64748b;
+  --df-border: rgba(15, 23, 42, 0.12);
+  --df-border-strong: rgba(15, 23, 42, 0.22);
+  --df-tooltip-bg: rgba(255, 255, 255, 0.97);
+  --df-tooltip-text: #0f172a;
+  --df-scrollbar: rgba(15, 23, 42, 0.22);
+  --df-input-bg: #f8fafc;
+}
+
+/* Smooth theme transition across all surfaces */
+.riot-shell,
+.riot-left-drawer,
+.riot-download-hover-card,
+.riot-account-menu,
+.riot-news-card,
+.riot-patch-details-section,
+.riot-patch-article,
+.settings-modal-v2,
+.settings-v2-sidebar,
+.settings-v2-card,
+.glass-panel,
+.riot-drawer-item,
+.riot-scroll-viewport {
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    border-color 0.25s ease;
+}
+
+/* ── Modern 50x28 Pill Toggle Switch with Moon / Sun Icons ── */
+.dfive-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dfive-theme-switch {
+  position: relative;
+  width: 50px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--df-border-strong);
+  background: #cbd5e1;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  transition: background-color 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.dfive-theme-switch.is-dark {
+  background: #ff7a00;
+  border-color: rgba(255, 168, 76, 0.65);
+  box-shadow: 0 0 14px rgba(255, 122, 0, 0.38);
+}
+
+.dfive-theme-switch.is-light {
+  background: #e2e8f0;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.dfive-theme-switch:hover {
+  filter: brightness(1.05);
+}
+
+.dfive-switch-icon {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.dfive-switch-icon.sun {
+  left: 7px;
+  color: #f59e0b;
+  opacity: 0.95;
+}
+
+.dfive-theme-switch.is-dark .dfive-switch-icon.sun {
+  color: rgba(255, 255, 255, 0.72);
+  opacity: 0.45;
+}
+
+.dfive-switch-icon.moon {
+  right: 7px;
+  color: #475569;
+  opacity: 0.55;
+}
+
+.dfive-theme-switch.is-dark .dfive-switch-icon.moon {
+  color: #ffffff;
+  opacity: 0.98;
+}
+
+.dfive-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dfive-theme-switch.is-dark .dfive-switch-thumb {
+  transform: translateX(22px);
+}
+
+/* ── Light Theme Overrides (Hero night scrim preserved for white Dual Fate logo & orange Play CTA) ── */
+[data-theme="light"] .riot-shell {
+  background: var(--df-bg);
+  color: var(--df-text);
+  border-color: var(--df-border);
+}
+
+/* Keep left dark scrim over night Lamborghini so Dual Fate logo & status stay sharp,
+   while blending bottom cleanly into #F4F6F9 for the News & Patch Notes section */
+[data-theme="light"] .riot-backdrop-gradient {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(10, 13, 20, 0.88) 0%,
+      rgba(10, 13, 20, 0.64) 24%,
+      rgba(10, 13, 20, 0.24) 42%,
+      rgba(10, 13, 20, 0.0) 60%
+    ),
+    linear-gradient(
+      0deg,
+      #f4f6f9 0%,
+      rgba(244, 246, 249, 0.94) 13%,
+      rgba(15, 20, 30, 0.42) 32%,
+      rgba(15, 20, 30, 0.0) 56%
+    );
+}
+
+/* Drawer, Download Popover & Account Menu in Light Mode */
+[data-theme="light"] .riot-left-drawer,
+[data-theme="light"] .riot-download-hover-card,
+[data-theme="light"] .riot-account-menu {
+  background: var(--df-surface-elevated);
+  border-color: var(--df-border);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="light"] .riot-drawer-brand-name,
+[data-theme="light"] .riot-account-name,
+[data-theme="light"] .riot-dl-title,
+[data-theme="light"] .riot-notif-row.unread {
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-drawer-brand-sub,
+[data-theme="light"] .riot-account-tag,
+[data-theme="light"] .riot-dl-meta,
+[data-theme="light"] .riot-notif-row,
+[data-theme="light"] .riot-notif-empty {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .riot-drawer-divider {
+  background: var(--df-border);
+}
+
+[data-theme="light"] .riot-drawer-item {
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-drawer-item:hover {
+  background: var(--df-surface-hover);
+  color: #020617;
+}
+
+[data-theme="light"] .riot-drawer-item.active {
+  background: rgba(255, 122, 0, 0.14);
+  color: #c2410c;
+}
+
+[data-theme="light"] .riot-drawer-item.danger {
+  color: #dc2626;
+}
+
+[data-theme="light"] .riot-drawer-item.danger:hover {
+  background: rgba(239, 68, 68, 0.10);
+  color: #b91c1c;
+}
+
+[data-theme="light"] .riot-drawer-dl-box,
+[data-theme="light"] .riot-inline-notifs {
+  background: var(--df-surface-subtle);
+  border-color: var(--df-border);
+}
+
+[data-theme="light"] .riot-menu-badge {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-dl-track {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+/* Tooltips & Scrollbar in Light Mode */
+[data-theme="light"] .riot-has-tooltip-right::after,
+[data-theme="light"] .riot-has-tooltip-left::after {
+  background: var(--df-tooltip-bg);
+  color: var(--df-tooltip-text);
+  border-color: var(--df-border);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .riot-scroll-viewport::-webkit-scrollbar-thumb {
+  background: var(--df-scrollbar);
+}
+
+/* News Cards & Scrollable Patch Notes Section in Light Mode */
+[data-theme="light"] .riot-news-card {
+  background: var(--df-surface-solid);
+  border-color: var(--df-border);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.09);
+}
+
+[data-theme="light"] .riot-news-card:hover {
+  border-color: rgba(255, 122, 0, 0.7);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .riot-news-card-title {
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-news-card-sub {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .riot-patch-details-section {
+  background: var(--df-bg);
+  border-top-color: var(--df-border);
+}
+
+[data-theme="light"] .riot-patch-section-head h3 {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .riot-patch-all-btn {
+  background: var(--df-surface-solid);
+  border-color: var(--df-border);
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-patch-all-btn:hover {
+  background: var(--df-surface-hover);
+}
+
+[data-theme="light"] .riot-patch-article {
+  background: var(--df-surface-solid);
+  border-color: var(--df-border);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="light"] .riot-patch-copy h4 {
+  color: var(--df-text);
+}
+
+[data-theme="light"] .riot-patch-copy p,
+[data-theme="light"] .riot-patch-copy ul {
+  color: var(--df-text-sub);
+}
+
+/* Settings & Updates Modals in Light Mode */
+[data-theme="light"] .glass-panel-backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+[data-theme="light"] .glass-panel,
+[data-theme="light"] .settings-modal-v2 {
+  background: var(--df-surface);
+  border-color: var(--df-border);
+  color: var(--df-text);
+  box-shadow: 0 28px 68px rgba(15, 23, 42, 0.22);
+}
+
+[data-theme="light"] .panel-header,
+[data-theme="light"] .settings-v2-header,
+[data-theme="light"] .settings-v2-sidebar,
+[data-theme="light"] .panel-footer {
+  border-color: var(--df-border);
+}
+
+[data-theme="light"] .panel-title,
+[data-theme="light"] .settings-v2-card-title,
+[data-theme="light"] .settings-v2-tab-text strong,
+[data-theme="light"] .field-label {
+  color: var(--df-text);
+}
+
+[data-theme="light"] .panel-subtitle,
+[data-theme="light"] .settings-v2-card-desc,
+[data-theme="light"] .settings-v2-tab-text small {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .settings-v2-card {
+  background: var(--df-surface-solid);
+  border-color: var(--df-border);
+}
+
+[data-theme="light"] .settings-v2-tab {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .settings-v2-tab:hover {
+  background: var(--df-surface-hover);
+  color: var(--df-text);
+}
+
+[data-theme="light"] .settings-v2-tab.active {
+  background: rgba(255, 122, 0, 0.14);
+  border-color: rgba(255, 122, 0, 0.35);
+  color: #c2410c;
+}
+
+[data-theme="light"] .field-input,
+[data-theme="light"] .segmented-control {
+  background: var(--df-input-bg);
+  border-color: var(--df-border);
+  color: var(--df-text);
+}
+
+[data-theme="light"] .segmented-btn {
+  color: var(--df-text-sub);
+}
+
+[data-theme="light"] .segmented-btn.active {
+  background: #ff7a00;
+  color: #ffffff;
+}
+
+[data-theme="light"] .icon-circle-btn,
+[data-theme="light"] .secondary-btn {
+  background: var(--df-surface-subtle);
+  border-color: var(--df-border);
+  color: var(--df-text);
+}
+
+[data-theme="light"] .icon-circle-btn:hover,
+[data-theme="light"] .secondary-btn:hover {
+  background: var(--df-surface-hover);
+}
+
+[data-theme="light"] .toast-banner {
+  background: var(--df-surface-elevated);
+  border-color: var(--df-border);
+  color: var(--df-text);
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+}

@@ -7,9 +7,11 @@ import {
   KeyRound,
   LogOut,
   Monitor,
+  Moon,
   Save,
   Search,
   Sliders,
+  Sun,
   Trash2,
   UserCheck,
   Volume2,
@@ -35,6 +37,8 @@ type SettingsSection = "display" | "game" | "account";
 interface SettingsOverlayProps {
   language: Language;
   settings: LauncherSettings;
+  theme?: "dark" | "light";
+  onToggleTheme?: () => void;
   authUser?: AuthUserInfo | null;
   isClearingCache?: boolean;
   onChangePassword?: (
@@ -53,6 +57,8 @@ interface SettingsOverlayProps {
 export function SettingsOverlay({
   language,
   settings,
+  theme = "dark",
+  onToggleTheme,
   authUser,
   isClearingCache = false,
   onChangePassword,
@@ -234,6 +240,53 @@ export function SettingsOverlay({
             {/* TAB 1: DISPLAY & AUDIO */}
             {section === "display" && (
               <div className="settings-v2-stack">
+                <div className="settings-v2-card dfive-theme-row-card">
+                  <div className="dfive-theme-row">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        {theme === "dark" ? (
+                          <Moon size={16} color="#ff7a00" />
+                        ) : (
+                          <Sun size={16} color="#ff7a00" />
+                        )}
+                        <span>
+                          {isVi ? "Chế độ giao diện" : "Appearance Theme"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {theme === "dark"
+                          ? isVi
+                            ? "Tối (Dark Mode)"
+                            : "Dark Mode"
+                          : isVi
+                            ? "Sáng (Light Mode)"
+                            : "Light Mode"}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={theme === "dark"}
+                      aria-label={
+                        isVi
+                          ? "Chuyển đổi chế độ Tối / Sáng"
+                          : "Toggle Dark / Light Mode"
+                      }
+                      className={`dfive-theme-switch ${theme === "dark" ? "is-dark" : "is-light"}`}
+                      onClick={onToggleTheme}
+                    >
+                      <span className="dfive-switch-icon sun" aria-hidden="true">
+                        <Sun size={12} strokeWidth={2.4} />
+                      </span>
+                      <span className="dfive-switch-icon moon" aria-hidden="true">
+                        <Moon size={12} strokeWidth={2.4} />
+                      </span>
+                      <span className="dfive-switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
                 <div className="settings-v2-card">
                   <div className="settings-v2-card-head">
                     <div>

@@ -11,7 +11,18 @@
       href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
       rel="stylesheet"
     />
-    <style>html,body,#root{background:#000;margin:0;padding:0;height:100%;overflow:hidden}</style>
+    <style>html,body,#root{background:#0f1115;margin:0;padding:0;height:100%;overflow:hidden}html[data-theme="light"],html[data-theme="light"] body,html[data-theme="light"] #root{background:#f4f6f9}</style>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("dfive_theme");
+          var theme = saved === "light" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", theme);
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
