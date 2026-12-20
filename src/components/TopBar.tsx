@@ -1,18 +1,22 @@
-import { useState } from "react";
-import { Bell, LogOut, Minus, User, Wifi, WifiOff, X } from "lucide-react";
-import type {
-  Language,
-  NotificationItem,
-  ServerStatus,
-} from "@/types/launcher";
+import { useEffect, useRef, useState } from "react";
+import {
+  Bell,
+  Globe,
+  LogOut,
+  Minus,
+  Settings,
+  User,
+  X,
+} from "lucide-react";
+import type { Language, NotificationItem } from "@/types/launcher";
 import { getTranslations } from "@/i18n/translations";
 import { windowClose, windowMinimize } from "@/services/tauriBridge";
 
 interface TopBarProps {
   language: Language;
-  serverStatus: ServerStatus;
   notifications: NotificationItem[];
   username?: string;
+  onOpenSettings: () => void;
   onLogout?: () => void;
   onToggleLanguage: () => void;
   onMarkNotificationsRead: () => void;
@@ -20,121 +24,176 @@ interface TopBarProps {
 
 export function TopBar({
   language,
-  serverStatus,
   notifications,
   username,
+  onOpenSettings,
   onLogout,
   onToggleLanguage,
   onMarkNotificationsRead,
 }: TopBarProps) {
   const t = getTranslations(language);
-  const [notifOpen, setNotifOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [notifExpanded, setNotifExpanded] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const initial = (username || "D").trim().charAt(0).toUpperCase();
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+        setNotifExpanded(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuOpen(false);
+        setNotifExpanded(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   return (
-    <header className="top-bar">
-      <div className="top-pill-group glass-pill">
-        <div className={`status-chip ${serverStatus.online ? "" : "offline"}`}>
-          <span className="pulse-dot" />
-          {serverStatus.online ? <Wifi size={13} /> : <WifiOff size={13} />}
-          <span>
-            {serverStatus.online
-              ? `${t.topbar.online} • ${serverStatus.ping}ms`
-              : t.topbar.offline}
-          </span>
-        </div>
-
-        {username && (
-          <div
-            className="status-chip"
-            style={{
-              background: "rgba(255, 122, 24, 0.14)",
-              borderColor: "rgba(255, 122, 24, 0.35)",
-              color: "#ffd29d",
-            }}
-          >
-            <User size={13} />
-            <span>{username}</span>
-          </div>
-        )}
-
+    <header className="riot-top-right" ref={menuRef}>
+      {/* Slim frameless window controls flush at top-right edge */}
+      <div className="riot-win-controls">
         <button
           type="button"
-          className="lang-btn"
-          onClick={onToggleLanguage}
-          title="Switch VI / EN"
-        >
-          {language.toUpperCase()}
-        </button>
-
-        <button
-          type="button"
-          className="icon-circle-btn"
-          onClick={() => setNotifOpen((prev) => !prev)}
-          aria-label={t.topbar.notifications}
-        >
-          <Bell size={16} />
-          {unreadCount > 0 && <span className="unread-dot" />}
-        </button>
-
-        {username && onLogout && (
-          <button
-            type="button"
-            className="icon-circle-btn danger"
-            onClick={onLogout}
-            title={language === "vi" ? "Đăng xuất tài khoản" : "Sign out"}
-            aria-label="Logout"
-          >
-            <LogOut size={15} />
-          </button>
-        )}
-      </div>
-
-      <div className="top-pill-group glass-pill">
-        <button
-          type="button"
-          className="icon-circle-btn"
+          className="riot-win-btn"
           onClick={() => void windowMinimize()}
           aria-label="Minimize"
+          title={language === "vi" ? "Thu nhỏ" : "Minimize"}
         >
-          <Minus size={16} />
+          <Minus size={14} strokeWidth={2.2} />
         </button>
         <button
           type="button"
-          className="icon-circle-btn danger"
+          className="riot-win-btn close"
           onClick={() => void windowClose()}
           aria-label="Close"
+          title={language === "vi" ? "Đóng" : "Close"}
         >
-          <X size={16} />
+          <X size={14} strokeWidth={2.2} />
         </button>
       </div>
 
-      {notifOpen && (
-        <div className="notif-popover">
-          <div className="notif-header">
+      {/* Single 40x40 circular account avatar button right below window controls */}
+      <button
+        type="button"
+        className={`riot-avatar-btn ${menuOpen ? "open" : ""}`}
+        onClick={() => setMenuOpen((prev) => !prev)}
+        aria-label={username || "Account"}
+        title={username || "Account"}
+      >
+        {username ? (
+          <span className="riot-avatar-initial">{initial}</span>
+        ) : (
+          <User size={18} />
+        )}
+        {unreadCount > 0 && <span className="riot-avatar-unread" />}
+      </button>
+
+      {/* Account dropdown menu */}
+      {menuOpen && (
+        <div className="riot-account-menu" role="menu">
+          <div className="riot-account-head">
+            <div className="riot-account-avatar-sm">{initial}</div>
+            <div className="riot-account-meta">
+              <div className="riot-account-name">{username || "Player"}</div>
+              <div className="riot-account-tag">Dual Fate Account</div>
+            </div>
+          </div>
+
+          <div className="riot-drawer-divider" />
+
+          <button
+            type="button"
+            className="riot-drawer-item"
+            onClick={() => {
+              setMenuOpen(false);
+              onOpenSettings();
+            }}
+          >
+            <Settings size={15} />
+            <span>{t.nav.settings}</span>
+          </button>
+
+          <button
+            type="button"
+            className="riot-drawer-item"
+            onClick={onToggleLanguage}
+          >
+            <Globe size={15} />
+            <span>{language === "vi" ? "Ngôn ngữ" : "Language"}</span>
+            <span className="riot-menu-badge">{language.toUpperCase()}</span>
+          </button>
+
+          <button
+            type="button"
+            className="riot-drawer-item"
+            onClick={() => setNotifExpanded((prev) => !prev)}
+          >
+            <Bell size={15} />
             <span>{t.topbar.notifications}</span>
             {unreadCount > 0 && (
+              <span className="riot-menu-badge accent">{unreadCount}</span>
+            )}
+          </button>
+
+          {notifExpanded && (
+            <div className="riot-inline-notifs">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  className="riot-mark-read-btn"
+                  onClick={onMarkNotificationsRead}
+                >
+                  {t.topbar.markRead}
+                </button>
+              )}
+              {notifications.length === 0 ? (
+                <div className="riot-notif-empty">
+                  {language === "vi" ? "Không có thông báo mới" : "No new notifications"}
+                </div>
+              ) : (
+                notifications.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`riot-notif-row ${item.unread ? "unread" : ""}`}
+                  >
+                    <span className="riot-notif-msg">
+                      {language === "vi" ? item.titleVi : item.titleEn}
+                    </span>
+                    <span className="riot-notif-time">{item.time}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {username && onLogout && (
+            <>
+              <div className="riot-drawer-divider" />
               <button
                 type="button"
-                className="notif-mark-btn"
-                onClick={onMarkNotificationsRead}
+                className="riot-drawer-item danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onLogout();
+                }}
               >
-                {t.topbar.markRead}
+                <LogOut size={15} />
+                <span>{language === "vi" ? "Đăng xuất" : "Sign out"}</span>
               </button>
-            )}
-          </div>
-          <div className="notif-list">
-            {notifications.map((item) => (
-              <div
-                key={item.id}
-                className={`notif-item ${item.unread ? "unread" : ""}`}
-              >
-                <span>{language === "vi" ? item.titleVi : item.titleEn}</span>
-                <span className="notif-time">{item.time}</span>
-              </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
       )}
     </header>

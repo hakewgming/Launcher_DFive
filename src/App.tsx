@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Video, VideoOff, Volume2, VolumeX } from "lucide-react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import { launcherAudio } from "@/services/launcherAudio";
@@ -637,12 +638,72 @@ export default function App() {
     }
   };
 
+  const [bgVideoEnabled, setBgVideoEnabled] = useState(true);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const bgVideoRef = useRef<HTMLVideoElement>(null);
+
+  const handleToggleBgmMute = async () => {
+    const nextMuted = !Boolean(settings.bgmMuted);
+    const next = { ...settings, bgmMuted: nextMuted };
+    setSettings(next);
+    applyBgmState(next.bgmVolume ?? 35, nextMuted);
+    await saveSettings(next);
+  };
+
+  const handleToggleBgVideo = () => {
+    setBgVideoEnabled((prev) => {
+      const next = !prev;
+      const vid = bgVideoRef.current;
+      if (vid) {
+        if (next) {
+          void vid.play().catch(() => {});
+        } else {
+          vid.pause();
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleRetryServer = async () => {
+    playClickSfx();
+    const host = cms.serverHost || LAUNCHER_CONFIG.mainServer.host;
+    const port = cms.serverPort || LAUNCHER_CONFIG.mainServer.port;
+    const nextStatus = await fetchServerStatus(host, port);
+    setServerStatus(nextStatus);
+    if (nextStatus.online) {
+      showToast(
+        settings.language === "vi"
+          ? `Server đã trực tuyến (${nextStatus.players}/${nextStatus.maxPlayers} • ${nextStatus.ping}ms)!`
+          : `Server is online (${nextStatus.players}/${nextStatus.maxPlayers} • ${nextStatus.ping}ms)!`
+      );
+    } else {
+      showToast(
+        settings.language === "vi"
+          ? "Server chính hiện đang ngoại tuyến. Vui lòng thử lại sau."
+          : "Main server is currently offline. Please try again shortly."
+      );
+    }
+  };
+
+  const handleScrollToTop = () => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleScrollToNews = () => {
+    const el = document.getElementById("riot-news-section");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const bootTasksDone = bootReady && authChecked;
   const effectiveBootProgress = bootTasksDone ? 100 : bootProgress;
 
   const isMainVideoActive =
-    activeFeedItem?.category === "server" ||
-    activeFeedItem?.id === cms.feedItems[0]?.id;
+    bgVideoEnabled &&
+    (activeFeedItem?.category === "server" ||
+      activeFeedItem?.id === cms.feedItems[0]?.id);
 
   return (
     <>
@@ -670,96 +731,150 @@ export default function App() {
       )}
 
       {bootTasksDone && authUser && (
-        <main className="launcher-shell">
-      {/* Main card: seamless looping video; other news/event cards: crossfade to their artwork */}
-      <div className="hero-backdrop" aria-hidden="true">
-        <video
-          className={`hero-backdrop-video ${isMainVideoActive ? "active" : ""}`}
-          src="/video/launcher-bg.mp4"
-          poster={cms.feedItems[0]?.artwork || cms.splashBackgroundUrl}
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          controls={false}
-          disablePictureInPicture
-          disableRemotePlayback
-          tabIndex={-1}
-        />
-        {cms.feedItems.map((item) => (
-          <img
-            key={item.id}
-            src={item.artwork}
-            alt=""
-            className={`hero-backdrop-img ${!isMainVideoActive && item.id === activeFeedItem.id ? "active" : ""}`}
+        <main className="launcher-shell riot-shell">
+          {/* Full-bleed night Los Santos Lamborghini video/image backdrop */}
+          <div className="hero-backdrop" aria-hidden="true">
+            <video
+              ref={bgVideoRef}
+              className={`hero-backdrop-video ${isMainVideoActive ? "active" : ""}`}
+              src="/video/launcher-bg.mp4"
+              poster={cms.feedItems[0]?.artwork || cms.splashBackgroundUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+              controls={false}
+              disablePictureInPicture
+              disableRemotePlayback
+              tabIndex={-1}
+            />
+            {cms.feedItems.map((item) => (
+              <img
+                key={item.id}
+                src={item.artwork}
+                alt=""
+                className={`hero-backdrop-img ${!isMainVideoActive && item.id === activeFeedItem.id ? "active" : ""}`}
+              />
+            ))}
+          </div>
+          <div className="riot-backdrop-gradient" aria-hidden="true" />
+
+          {/* Top frameless window drag strip */}
+          <div
+            className="window-drag-region"
+            onMouseDown={() => void windowStartDragging()}
           />
-        ))}
-      </div>
-      <div className="hero-vignette" aria-hidden="true" />
 
-      {/* Top frameless window drag region */}
-      <div
-        className="window-drag-region"
-        onMouseDown={() => void windowStartDragging()}
-      />
+          {/* Top-left single 44x44 DFive silver brush logo button + synced progress ring + drawer */}
+          <LeftRail
+            activeTab={activeTab}
+            language={settings.language}
+            brandName={cms.brandName}
+            updateProgress={updateProgress}
+            hasUpdateAvailable={Boolean(pendingAppUpdate)}
+            pendingVersionLabel={
+              pendingAppUpdate ? `#${pendingAppUpdate.latestSha}` : undefined
+            }
+            onSelectTab={setActiveTab}
+            onScrollToNews={handleScrollToNews}
+            onScrollToTop={handleScrollToTop}
+            onCheckUpdate={() => void handleManualCheckUpdate()}
+            onApplyUpdate={() => void handleApplyManualUpdate()}
+          />
 
-      {/* Left vertical floating pill (Player-only navigation) */}
-      <LeftRail
-        activeTab={activeTab}
-        language={settings.language}
-        iconLogoUrl={cms.iconLogoUrl}
-        brandName={cms.brandName}
-        onSelectTab={setActiveTab}
-      />
+          {/* Top-right slim window controls + single 40x40 circular avatar button */}
+          <TopBar
+            language={settings.language}
+            notifications={notifications}
+            username={authUser.username}
+            onOpenSettings={() => setActiveTab("settings")}
+            onLogout={() => void handleLogout()}
+            onToggleLanguage={() => void handleToggleLanguage()}
+            onMarkNotificationsRead={() =>
+              setNotifications((prev) =>
+                prev.map((n) => ({ ...n, unread: false }))
+              )
+            }
+          />
 
-      {/* Top-right floating pill */}
-      <TopBar
-        language={settings.language}
-        serverStatus={serverStatus}
-        notifications={notifications}
-        username={authUser.username}
-        onLogout={() => void handleLogout()}
-        onToggleLanguage={() => void handleToggleLanguage()}
-        onMarkNotificationsRead={() =>
-          setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
-        }
-      />
+          {/* Bottom-right 2 stacked utility square buttons (BGM Audio + Video/Motion toggle) */}
+          <div className="riot-media-controls">
+            <button
+              type="button"
+              className={`riot-media-btn ${settings.bgmMuted ? "muted" : ""}`}
+              onClick={() => void handleToggleBgmMute()}
+              title={
+                settings.bgmMuted
+                  ? settings.language === "vi"
+                    ? "Bật âm thanh nền"
+                    : "Unmute background audio"
+                  : settings.language === "vi"
+                    ? "Tắt âm thanh nền"
+                    : "Mute background audio"
+              }
+              aria-label="Toggle background audio"
+            >
+              {settings.bgmMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
 
-      {/* Bottom-left Hero CTA */}
-      <HeroSection
-        language={settings.language}
-        activeItem={activeFeedItem}
-        serverStatus={serverStatus}
-        updateProgress={updateProgress}
-        isLaunching={isLaunching}
-        hasUpdateAvailable={Boolean(pendingAppUpdate)}
-        wordmarkLogoUrl={cms.wordmarkLogoUrl}
-        playButtonText={
-          settings.language === "vi"
-            ? cms.playButtonTextVi
-            : cms.playButtonTextEn
-        }
-        maintenanceMode={cms.maintenanceMode}
-        maintenanceMessage={
-          settings.language === "vi"
-            ? cms.maintenanceMessageVi
-            : cms.maintenanceMessageEn
-        }
-        onPlay={() => void handlePlay()}
-        onUpdateNow={() => void handleApplyManualUpdate()}
-        onOpenSettings={() => setActiveTab("settings")}
-      />
+            <button
+              type="button"
+              className={`riot-media-btn ${!bgVideoEnabled ? "muted" : ""}`}
+              onClick={handleToggleBgVideo}
+              title={
+                bgVideoEnabled
+                  ? settings.language === "vi"
+                    ? "Tắt video nền"
+                    : "Pause background video"
+                  : settings.language === "vi"
+                    ? "Bật video nền"
+                    : "Play background video"
+              }
+              aria-label="Toggle background video"
+            >
+              {bgVideoEnabled ? <Video size={16} /> : <VideoOff size={16} />}
+            </button>
+          </div>
 
-      {/* Right-edge glassmorphic feed cards */}
-      <FeedStack
-        language={settings.language}
-        items={cms.feedItems}
-        activeId={activeFeedItem.id}
-        serverStatus={serverStatus}
-        onSelect={setActiveFeedId}
-        onViewMore={() => setActiveTab("updates")}
-      />
+          {/* Vertically scrollable Riot Client viewport (Hero negative space -> 3 peeking cards -> #0F1115 patch notes) */}
+          <div className="riot-scroll-viewport" ref={scrollContainerRef}>
+            <div className="riot-hero-stage">
+              <HeroSection
+                language={settings.language}
+                serverStatus={serverStatus}
+                updateProgress={updateProgress}
+                isLaunching={isLaunching}
+                hasUpdateAvailable={Boolean(pendingAppUpdate)}
+                wordmarkLogoUrl={cms.wordmarkLogoUrl}
+                playButtonText={
+                  settings.language === "vi"
+                    ? cms.playButtonTextVi
+                    : cms.playButtonTextEn
+                }
+                maintenanceMode={cms.maintenanceMode}
+                maintenanceMessage={
+                  settings.language === "vi"
+                    ? cms.maintenanceMessageVi
+                    : cms.maintenanceMessageEn
+                }
+                onPlay={() => void handlePlay()}
+                onUpdateNow={() => void handleApplyManualUpdate()}
+                onRetryServer={() => void handleRetryServer()}
+              />
+            </div>
+
+            <FeedStack
+              language={settings.language}
+              items={cms.feedItems}
+              activeId={activeFeedItem.id}
+              onSelect={(id) => {
+                setActiveFeedId(id);
+                handleScrollToTop();
+              }}
+              onViewMore={() => setActiveTab("updates")}
+            />
+          </div>
 
       {activeTab === "updates" && (
         <UpdatesOverlay
