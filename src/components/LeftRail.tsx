@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   Download,
   Home,
+  LogOut,
   Newspaper,
   RefreshCw,
   Settings,
@@ -21,6 +22,7 @@ interface LeftRailProps {
   onScrollToTop: () => void;
   onCheckUpdate: () => void;
   onApplyUpdate: () => void;
+  onLogout?: () => void;
 }
 
 function parseSpeedAndSize(message: string): {
@@ -49,6 +51,7 @@ export function LeftRail({
   onScrollToTop,
   onCheckUpdate,
   onApplyUpdate,
+  onLogout,
 }: LeftRailProps) {
   const t = getTranslations(language);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -86,8 +89,8 @@ export function LeftRail({
     };
   }, []);
 
-  // SVG rounded-square progress ring perimeter (48x48 box, rx=13, 44x44 path)
-  const ringPerimeter = 160;
+  // SVG rounded-square progress ring perimeter (58x58 box, rx=14, 54x54 path)
+  const ringPerimeter = 196;
   const ringOffset = isIndeterminate
     ? ringPerimeter * 0.68
     : ringPerimeter * (1 - clampedPct / 100);
@@ -103,36 +106,36 @@ export function LeftRail({
     >
       <button
         type="button"
-        className={`riot-dfive-btn ${drawerOpen ? "open" : ""} ${isUpdating ? "is-updating" : ""}`}
+        className={`riot-dfive-btn riot-has-tooltip-right ${drawerOpen ? "open" : ""} ${isUpdating ? "is-updating" : ""}`}
         onClick={() => setDrawerOpen((prev) => !prev)}
-        aria-label={brandName || "DFive Menu"}
-        title={brandName || "DFive"}
+        aria-label={language === "vi" ? "Menu & Tiến trình tải" : "Menu & Downloads"}
+        data-tooltip={language === "vi" ? "Menu & Tiến trình tải" : "Menu & Downloads"}
       >
         {isUpdating && (
           <svg
             className={`riot-dfive-ring ${isIndeterminate ? "indeterminate" : ""}`}
-            viewBox="0 0 48 48"
+            viewBox="0 0 58 58"
             aria-hidden="true"
           >
             <rect
               x="2"
               y="2"
-              width="44"
-              height="44"
-              rx="13"
+              width="54"
+              height="54"
+              rx="14"
               fill="none"
-              stroke="rgba(255, 255, 255, 0.14)"
-              strokeWidth="2.4"
+              stroke="rgba(255, 255, 255, 0.16)"
+              strokeWidth="2.5"
             />
             <rect
               x="2"
               y="2"
-              width="44"
-              height="44"
-              rx="13"
+              width="54"
+              height="54"
+              rx="14"
               fill="none"
               stroke="#FF7A00"
-              strokeWidth="2.6"
+              strokeWidth="2.8"
               strokeLinecap="round"
               strokeDasharray={ringPerimeter}
               strokeDashoffset={ringOffset}
@@ -141,7 +144,7 @@ export function LeftRail({
         )}
         <img
           src="/brand/dfive-brush-logo.png"
-          alt="DFive"
+          alt={brandName || "DFive"}
           className="riot-dfive-logo-img"
           draggable={false}
         />
@@ -229,7 +232,7 @@ export function LeftRail({
             }}
           >
             <Settings size={16} />
-            <span>{t.hero.quickSettings}</span>
+            <span>{language === "vi" ? "Cài đặt" : "Settings"}</span>
           </button>
 
           <button
@@ -301,6 +304,23 @@ export function LeftRail({
                   </button>
                 )}
               </div>
+            </>
+          )}
+
+          {onLogout && (
+            <>
+              <div className="riot-drawer-divider" />
+              <button
+                type="button"
+                className="riot-drawer-item danger"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onLogout();
+                }}
+              >
+                <LogOut size={16} />
+                <span>{language === "vi" ? "Đăng xuất" : "Sign out"}</span>
+              </button>
             </>
           )}
         </div>

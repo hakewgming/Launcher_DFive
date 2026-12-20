@@ -84,13 +84,13 @@ export function TopBar({
         </button>
       </div>
 
-      {/* Single 40x40 circular account avatar button right below window controls */}
+      {/* Single 42x42 circular account avatar button right below window controls */}
       <button
         type="button"
-        className={`riot-avatar-btn ${menuOpen ? "open" : ""}`}
+        className={`riot-avatar-btn riot-has-tooltip-left ${menuOpen ? "open" : ""}`}
         onClick={() => setMenuOpen((prev) => !prev)}
-        aria-label={username || "Account"}
-        title={username || "Account"}
+        aria-label={language === "vi" ? "Tài khoản & Cài đặt" : "Account & Settings"}
+        data-tooltip={language === "vi" ? "Tài khoản & Cài đặt" : "Account & Settings"}
       >
         {username ? (
           <span className="riot-avatar-initial">{initial}</span>

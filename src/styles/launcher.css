@@ -3511,3 +3511,306 @@ body,
   font-size: 12.5px;
   color: #94a3b8;
 }
+
+
+/* ============================================================================
+   DFive Launcher — Proportions, Contrast, Tooltips & Readability Polish
+   ============================================================================ */
+
+/* Deeper left & bottom gradient so every text element has effortless contrast */
+.riot-backdrop-gradient {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 10, 15, 0.95) 0%,
+      rgba(8, 10, 15, 0.78) 24%,
+      rgba(8, 10, 15, 0.34) 42%,
+      rgba(8, 10, 15, 0.0) 62%
+    ),
+    linear-gradient(
+      0deg,
+      #0f1115 0%,
+      rgba(15, 17, 21, 0.94) 18%,
+      rgba(15, 17, 21, 0.48) 38%,
+      rgba(15, 17, 21, 0.0) 60%
+    );
+}
+
+/* Global focus-visible & active press polish for all Riot buttons */
+.riot-shell button:focus-visible {
+  outline: 2px solid #ff9e44;
+  outline-offset: 2px;
+}
+
+.riot-shell button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Custom crisp Vietnamese hover tooltips */
+.riot-has-tooltip-right,
+.riot-has-tooltip-left {
+  position: relative;
+}
+
+.riot-has-tooltip-right::after,
+.riot-has-tooltip-left::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%) scale(0.96);
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(12, 15, 22, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 60;
+}
+
+.riot-has-tooltip-right::after {
+  left: calc(100% + 10px);
+}
+
+.riot-has-tooltip-left::after {
+  right: calc(100% + 10px);
+}
+
+.riot-has-tooltip-right:hover::after,
+.riot-has-tooltip-left:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.riot-dfive-btn.open::after,
+.riot-dfive-btn.is-updating:hover::after,
+.riot-avatar-btn.open::after {
+  opacity: 0 !important;
+}
+
+/* 1. Top-Left 52x52 DFive Button */
+.riot-dfive-btn {
+  width: 52px;
+  height: 52px;
+  padding: 7px;
+  border-radius: 13px;
+  background: rgba(15, 18, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.riot-dfive-ring {
+  inset: -3px;
+  width: 58px;
+  height: 58px;
+}
+
+.riot-left-drawer {
+  top: 62px;
+  width: 276px;
+}
+
+.riot-download-hover-card {
+  left: 64px;
+}
+
+.riot-drawer-item {
+  min-height: 40px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  color: rgba(241, 245, 249, 0.92);
+}
+
+.riot-drawer-brand-sub,
+.riot-account-tag,
+.riot-dl-meta,
+.riot-notif-row,
+.riot-notif-empty {
+  font-size: 13px;
+  color: rgba(203, 213, 225, 0.84);
+}
+
+/* 2. Top-Right 36x32 Window Controls & 42x42 Account Avatar */
+.riot-win-btn {
+  width: 36px;
+  height: 32px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.riot-win-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.riot-win-btn.close:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.riot-avatar-btn {
+  width: 42px;
+  height: 42px;
+  background: rgba(15, 18, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.riot-account-menu {
+  top: 88px;
+  width: 264px;
+}
+
+/* 3. Bottom-Right 40x40 Media Utility Buttons */
+.riot-media-controls {
+  bottom: 186px;
+  gap: 10px;
+}
+
+.riot-media-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: rgba(15, 18, 26, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.riot-media-btn:hover {
+  background: rgba(30, 36, 52, 0.92);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.riot-media-btn.muted {
+  color: rgba(203, 213, 225, 0.78);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* 4. Hero Cluster — Larger Logo, 56px Play Button & Glass Server Status Pill */
+.riot-hero-stage {
+  min-height: calc(100vh - 355px);
+  padding: 108px 80px 28px 80px;
+}
+
+.riot-hero-wordmark {
+  width: 320px;
+  max-width: 340px;
+  height: auto;
+  margin-bottom: 24px;
+}
+
+.riot-play-btn {
+  height: 56px;
+  padding: 0 32px 0 8px;
+  border-radius: 18px;
+  cursor: pointer;
+}
+
+.riot-play-btn.state-play:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ff8c1e 0%, #ffa94d 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 16px 38px rgba(255, 122, 0, 0.56);
+}
+
+.riot-icon-disc {
+  width: 40px;
+  height: 40px;
+}
+
+.riot-play-label {
+  font-size: 17px;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: 0.005em;
+}
+
+.riot-server-status-line {
+  margin-top: 14px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 12, 18, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.riot-updating-sub {
+  font-size: 13px;
+  color: rgba(226, 232, 240, 0.84);
+}
+
+/* 5. News Editorial Header (720px single-line) & 3 Peeking Bottom Cards */
+.riot-editorial-header {
+  max-width: 720px;
+  margin-bottom: 22px;
+}
+
+.riot-editorial-title {
+  font-size: 21px;
+  font-weight: 800;
+  color: #ffffff;
+  margin-bottom: 10px;
+}
+
+.riot-editorial-desc {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+  margin-bottom: 16px;
+}
+
+.riot-learn-more-btn {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.riot-learn-more-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.40);
+  transform: translateY(-1px);
+}
+
+.riot-news-card {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.riot-news-card:hover {
+  border-color: rgba(255, 122, 0, 0.62);
+}
+
+.riot-news-card:hover .riot-news-card-media img {
+  transform: scale(1.03);
+}
+
+.riot-news-card-title {
+  font-size: 15px;
+}
+
+.riot-news-card-sub {
+  font-size: 13px;
+  color: rgba(203, 213, 225, 0.82);
+}
+
+.riot-patch-copy p,
+.riot-patch-copy ul,
+.riot-patch-date,
+.riot-patch-ver {
+  font-size: 13.5px;
+}

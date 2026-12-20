@@ -204,14 +204,20 @@ export function HeroSection({
             <span className="riot-play-inner">
               <span className="riot-icon-disc">
                 <Play
-                  size={15}
+                  size={17}
                   fill="#FFFFFF"
                   color="#FFFFFF"
                   style={{ marginLeft: 2 }}
                 />
               </span>
               <span className="riot-play-label">
-                {playButtonText || (language === "vi" ? "Chơi ngay" : "Play")}
+                {language === "vi"
+                  ? !playButtonText || playButtonText.trim().toUpperCase() === "CHƠI NGAY"
+                    ? "Chơi ngay"
+                    : playButtonText
+                  : !playButtonText || playButtonText.trim().toUpperCase() === "PLAY NOW"
+                    ? "Play"
+                    : playButtonText}
               </span>
             </span>
           )}

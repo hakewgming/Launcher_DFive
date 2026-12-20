@@ -766,7 +766,7 @@ export default function App() {
             onMouseDown={() => void windowStartDragging()}
           />
 
-          {/* Top-left single 44x44 DFive silver brush logo button + synced progress ring + drawer */}
+          {/* Top-left single 52x52 DFive silver brush logo button + synced progress ring + drawer */}
           <LeftRail
             activeTab={activeTab}
             language={settings.language}
@@ -781,9 +781,10 @@ export default function App() {
             onScrollToTop={handleScrollToTop}
             onCheckUpdate={() => void handleManualCheckUpdate()}
             onApplyUpdate={() => void handleApplyManualUpdate()}
+            onLogout={() => void handleLogout()}
           />
 
-          {/* Top-right slim window controls + single 40x40 circular avatar button */}
+          {/* Top-right slim window controls + single 42x42 circular avatar button */}
           <TopBar
             language={settings.language}
             notifications={notifications}
@@ -798,42 +799,34 @@ export default function App() {
             }
           />
 
-          {/* Bottom-right 2 stacked utility square buttons (BGM Audio + Video/Motion toggle) */}
+          {/* Bottom-right 2 stacked 40x40 utility square buttons (BGM Audio + Video/Motion toggle) */}
           <div className="riot-media-controls">
             <button
               type="button"
-              className={`riot-media-btn ${settings.bgmMuted ? "muted" : ""}`}
+              className={`riot-media-btn riot-has-tooltip-left ${settings.bgmMuted ? "muted" : ""}`}
               onClick={() => void handleToggleBgmMute()}
-              title={
-                settings.bgmMuted
-                  ? settings.language === "vi"
-                    ? "Bật âm thanh nền"
-                    : "Unmute background audio"
-                  : settings.language === "vi"
-                    ? "Tắt âm thanh nền"
-                    : "Mute background audio"
+              data-tooltip={
+                settings.language === "vi"
+                  ? "Bật/tắt âm thanh nền"
+                  : "Toggle background audio"
               }
               aria-label="Toggle background audio"
             >
-              {settings.bgmMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              {settings.bgmMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
 
             <button
               type="button"
-              className={`riot-media-btn ${!bgVideoEnabled ? "muted" : ""}`}
+              className={`riot-media-btn riot-has-tooltip-left ${!bgVideoEnabled ? "muted" : ""}`}
               onClick={handleToggleBgVideo}
-              title={
-                bgVideoEnabled
-                  ? settings.language === "vi"
-                    ? "Tắt video nền"
-                    : "Pause background video"
-                  : settings.language === "vi"
-                    ? "Bật video nền"
-                    : "Play background video"
+              data-tooltip={
+                settings.language === "vi"
+                  ? "Bật/tắt video nền"
+                  : "Toggle background video"
               }
               aria-label="Toggle background video"
             >
-              {bgVideoEnabled ? <Video size={16} /> : <VideoOff size={16} />}
+              {bgVideoEnabled ? <Video size={18} /> : <VideoOff size={18} />}
             </button>
           </div>
 
