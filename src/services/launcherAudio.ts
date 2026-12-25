@@ -17,11 +17,6 @@ class LauncherAudioEngine {
 
   private bgmEl: HTMLAudioElement | null = null;
   private bgmBlobUrl: string | null = null;
-  private bgmLoading: Promise<void> | null = null;
-
-  private bgmVolumePct = 35;
-  private bgmMuted = false;
-  private bgmAllowed = false;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -42,7 +37,6 @@ class LauncherAudioEngine {
 
   public preloadAll(): void {
     void this.ensureSfxLoaded();
-    void this.ensureBgmLoaded();
   }
 
   private async ensureSfxLoaded(): Promise<void> {
@@ -76,79 +70,26 @@ class LauncherAudioEngine {
     return this.sfxLoading;
   }
 
-  private async ensureBgmLoaded(): Promise<void> {
-    if (this.bgmEl) return;
-    if (this.bgmLoading) return this.bgmLoading;
-
-    this.bgmLoading = (async () => {
-      try {
-        const res = await fetch("/audio/bgm.mp3");
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        this.bgmBlobUrl = url;
-
-        const el = new Audio(url);
-        el.loop = true;
-        el.preload = "auto";
-        this.bgmEl = el;
-        this.syncBgmProps();
-
-        if (this.bgmAllowed && !el.muted) {
-          void el.play().catch(() => {});
-        }
-      } catch {
-        // Fallback directly to URL if fetch fails
-        const el = new Audio("/audio/bgm.mp3");
-        el.loop = true;
-        el.preload = "auto";
-        this.bgmEl = el;
-        this.syncBgmProps();
-      }
-    })();
-
-    return this.bgmLoading;
-  }
-
-  private syncBgmProps(): void {
-    const el = this.bgmEl;
-    if (!el) return;
-    const clamped = Math.max(0, Math.min(100, this.bgmVolumePct));
-    el.volume = clamped / 100;
-    el.muted = this.bgmMuted || clamped === 0;
-  }
-
-  public setBgmAllowed(allowed: boolean): void {
-    this.bgmAllowed = allowed;
-    if (!allowed) {
-      this.bgmEl?.pause();
-      return;
-    }
-    void this.ensureBgmLoaded().then(() => {
-      this.syncBgmProps();
-      if (this.bgmEl && !this.bgmEl.muted && this.bgmEl.paused) {
-        void this.bgmEl.play().catch(() => {});
-      }
-    });
-  }
-
-  public applyBgmState(volumePct: number, muted: boolean): void {
-    this.bgmVolumePct = volumePct;
-    this.bgmMuted = muted;
-    this.syncBgmProps();
-    if (this.bgmAllowed && this.bgmEl && !this.bgmEl.muted && this.bgmEl.paused) {
-      void this.bgmEl.play().catch(() => {});
+  public setBgmAllowed(_allowed: boolean): void {
+    // Launcher background music is permanently disabled
+    if (this.bgmEl) {
+      this.bgmEl.pause();
+      this.bgmEl.currentTime = 0;
     }
   }
 
-  /** Called on any user click/keydown to unlock Web Audio & resume BGM if needed */
+  public applyBgmState(_volumePct: number, _muted: boolean): void {
+    // Launcher background music is permanently disabled
+    if (this.bgmEl) {
+      this.bgmEl.pause();
+    }
+  }
+
+  /** Called on any user click/keydown to unlock Web Audio for click SFX */
   public unlockOnUserGesture(): void {
     const ctx = this.ensureContext();
     if (ctx && ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
-    }
-    if (this.bgmAllowed && this.bgmEl && !this.bgmEl.muted && this.bgmEl.paused) {
-      void this.bgmEl.play().catch(() => {});
     }
   }
 

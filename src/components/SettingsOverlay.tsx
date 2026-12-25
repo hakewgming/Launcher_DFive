@@ -15,8 +15,6 @@ import {
   Sun,
   Trash2,
   UserCheck,
-  Volume2,
-  VolumeX,
   X,
   XCircle,
 } from "lucide-react";
@@ -68,7 +66,7 @@ export function SettingsOverlay({
   onChangePassword,
   onLogout,
   onSave,
-  onLivePreviewAudio,
+  onLivePreviewAudio: _onLivePreviewAudio,
   onLivePreviewWindowMode,
   onClearCache,
   onVerifyAndRepair,
@@ -404,72 +402,6 @@ export function SettingsOverlay({
                       <span className="dfive-switch-thumb" />
                     </button>
                   </div>
-                </div>
-
-                <div className="settings-v2-card">
-                  <div className="settings-v2-card-head">
-                    <div>
-                      <div className="settings-v2-card-title">
-                        {draft.bgmMuted ? (
-                          <VolumeX size={16} color="#fca5a5" />
-                        ) : (
-                          <Volume2 size={16} color="#ffb347" />
-                        )}
-                        <span>
-                          {isVi ? "Nhạc nền Launcher" : "Launcher Music"}
-                        </span>
-                      </div>
-                      <p className="settings-v2-card-desc">
-                        {isVi
-                          ? "Điều chỉnh âm lượng nhạc nền (mặc định 35%) hoặc tắt tiếng ngay."
-                          : "Adjust background music volume (default 35%) or mute."}
-                      </p>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span className="settings-v2-vol-badge">
-                        {draft.bgmMuted ? "0%" : `${draft.bgmVolume ?? 35}%`}
-                      </span>
-                      <button
-                        type="button"
-                        className="glass-btn"
-                        style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
-                        onClick={() => {
-                          const nextMuted = !draft.bgmMuted;
-                          setDraft((prev) => ({ ...prev, bgmMuted: nextMuted }));
-                          onLivePreviewAudio?.(
-                            draft.bgmVolume ?? 35,
-                            nextMuted
-                          );
-                        }}
-                      >
-                        {draft.bgmMuted
-                          ? isVi
-                            ? "Bật âm"
-                            : "Unmute"
-                          : isVi
-                            ? "Tắt âm"
-                            : "Mute"}
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={draft.bgmMuted ? 0 : (draft.bgmVolume ?? 35)}
-                    onChange={(e) => {
-                      const vol = Number(e.target.value);
-                      const muted = vol === 0;
-                      setDraft((prev) => ({
-                        ...prev,
-                        bgmVolume: vol,
-                        bgmMuted: muted,
-                      }));
-                      onLivePreviewAudio?.(vol, muted);
-                    }}
-                    className="settings-v2-slider"
-                  />
                 </div>
 
                 <div className="settings-v2-row-2">

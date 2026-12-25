@@ -282,6 +282,12 @@ pub fn launch_game(req: LaunchGameRequest) -> Result<String, String> {
 
     let client_dir = PathBuf::from(&req.client_path);
 
+    if req.gta_path.trim().is_empty() || !validate_gta_path(req.gta_path.clone()) {
+        let msg = "Thư mục GTA V không hợp lệ (không tìm thấy GTA5.exe). Vui lòng mở Cài đặt và chọn đúng thư mục cài đặt GTA V.".to_string();
+        append_launch_log(&client_dir, &format!("Blocked launch due to invalid GTA path: {}", req.gta_path));
+        return Err(msg);
+    }
+
     // Single-instance guard: launching a 2nd FiveM.exe while the game is already running crashes with 0xc0000005.
     let mut sys = sysinfo::System::new();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);

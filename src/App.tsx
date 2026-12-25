@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Video, VideoOff, Volume2, VolumeX } from "lucide-react";
+import { Video, VideoOff } from "lucide-react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import { launcherAudio } from "@/services/launcherAudio";
@@ -40,6 +40,7 @@ import {
   saveSettings,
   startAntiCheatWatchdog,
   updateDiscordPresence,
+  validateGtaPath,
   verifyAndRepairClient,
   windowMinimize,
   windowStartDragging,
@@ -697,6 +698,17 @@ export default function App() {
       return;
     }
 
+    const gtaValid = await validateGtaPath(settings.gtaPath);
+    if (!gtaValid) {
+      showToast(
+        settings.language === "vi"
+          ? "Thư mục GTA V không hợp lệ (không tìm thấy GTA5.exe). Vui lòng chọn đúng thư mục cài đặt GTA V trong Cài đặt!"
+          : "Invalid GTA V folder (GTA5.exe not found). Please select your GTA V directory in Settings!"
+      );
+      setActiveTab("settings");
+      return;
+    }
+
     try {
       setIsLaunching(true);
       if (settings.autoUpdateOnPlay) {
@@ -827,14 +839,6 @@ export default function App() {
   const [bgVideoEnabled, setBgVideoEnabled] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement>(null);
-
-  const handleToggleBgmMute = async () => {
-    const nextMuted = !Boolean(settings.bgmMuted);
-    const next = { ...settings, bgmMuted: nextMuted };
-    setSettings(next);
-    applyBgmState(next.bgmVolume ?? 35, nextMuted);
-    await saveSettings(next);
-  };
 
   const handleToggleBgVideo = () => {
     setBgVideoEnabled((prev) => {
@@ -992,22 +996,8 @@ export default function App() {
             }
           />
 
-          {/* Bottom-right 2 stacked 40x40 utility square buttons (BGM Audio + Video/Motion toggle) */}
+          {/* Bottom-right utility button (Video/Motion toggle) */}
           <div className="riot-media-controls">
-            <button
-              type="button"
-              className={`riot-media-btn riot-has-tooltip-left ${settings.bgmMuted ? "muted" : ""}`}
-              onClick={() => void handleToggleBgmMute()}
-              data-tooltip={
-                settings.language === "vi"
-                  ? "Bật/tắt âm thanh nền"
-                  : "Toggle background audio"
-              }
-              aria-label="Toggle background audio"
-            >
-              {settings.bgmMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-            </button>
-
             <button
               type="button"
               className={`riot-media-btn riot-has-tooltip-left ${!bgVideoEnabled ? "muted" : ""}`}
