@@ -29,6 +29,7 @@ async function safePlayVideo(video: HTMLVideoElement): Promise<void> {
     // ignore seek error before metadata
   }
   try {
+    video.volume = 0.22;
     video.muted = false;
     await video.play();
   } catch {
