@@ -13,5 +13,5 @@ files {
     'html/index.html',
     'html/bg.jpg',
     'html/logo.png',
-    'html/audio/*'
+    'html/audio/theme.mp3'
 }
