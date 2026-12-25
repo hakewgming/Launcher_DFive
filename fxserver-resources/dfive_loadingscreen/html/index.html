@@ -14,31 +14,55 @@
       color: #f8fafc;
       font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     }
-    .bg-wrap {
+
+    body {
+      opacity: 1;
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.is-exiting {
+      opacity: 0;
+    }
+
+    /* Cinematic 3-Slide Crossfade + Ken Burns */
+    .bg-stage {
       position: fixed;
       inset: 0;
       z-index: 0;
       overflow: hidden;
+      background: #06080d;
     }
-    .bg-img {
+    .bg-slide {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: cover;
-      filter: brightness(0.76) saturate(1.06);
-      animation: kenBurns 22s ease-in-out infinite alternate;
+      opacity: 0;
+      transform: scale(1.0);
+      filter: brightness(0.76) saturate(1.08);
+      transition: opacity 1.8s ease-in-out;
+      will-change: opacity, transform;
+    }
+    .bg-slide.active {
+      opacity: 1;
+      animation: kenBurns 16s ease-in-out forwards;
     }
     @keyframes kenBurns {
-      0% { transform: scale(1); }
-      100% { transform: scale(1.06); }
+      0% { transform: scale(1.0); }
+      100% { transform: scale(1.07); }
     }
+
     .scrim {
       position: fixed;
       inset: 0;
       z-index: 1;
       background:
-        radial-gradient(circle at 50% 42%, rgba(8, 10, 15, 0.12) 0%, rgba(8, 10, 15, 0.72) 100%),
-        linear-gradient(0deg, rgba(8, 10, 15, 0.94) 0%, rgba(8, 10, 15, 0.45) 36%, transparent 66%);
+        radial-gradient(circle at 60% 38%, rgba(8, 10, 15, 0.08) 0%, rgba(8, 10, 15, 0.72) 100%),
+        linear-gradient(90deg, rgba(8, 10, 15, 0.80) 0%, rgba(8, 10, 15, 0.34) 38%, transparent 65%),
+        linear-gradient(0deg, rgba(8, 10, 15, 0.96) 0%, rgba(8, 10, 15, 0.50) 34%, transparent 66%);
     }
+
+    /* Main HUD Grid */
     .hud {
       position: relative;
       z-index: 2;
@@ -47,8 +71,10 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 36px 48px 42px;
+      padding: 32px 44px 36px;
     }
+
+    /* Top Bar */
     .top-bar {
       display: flex;
       align-items: center;
@@ -63,20 +89,25 @@
       width: 48px;
       height: 48px;
       object-fit: contain;
-      filter: drop-shadow(0 0 10px rgba(180, 215, 255, 0.25));
+      filter: drop-shadow(0 0 12px rgba(255, 136, 0, 0.28));
     }
     .brand-title {
-      font-size: 18px;
+      font-size: 19px;
       font-weight: 800;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.14em;
       color: #ffffff;
     }
     .brand-sub {
       font-size: 11px;
       font-weight: 600;
-      letter-spacing: 0.18em;
-      color: rgba(203, 213, 225, 0.78);
+      letter-spacing: 0.2em;
+      color: rgba(203, 213, 225, 0.80);
       margin-top: 2px;
+    }
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
     .guard-pill {
       display: inline-flex;
@@ -84,8 +115,9 @@
       gap: 8px;
       padding: 8px 14px;
       border-radius: 999px;
-      background: rgba(15, 18, 26, 0.72);
+      background: rgba(12, 16, 24, 0.72);
       border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
       font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.06em;
@@ -98,34 +130,201 @@
       background: #22c55e;
       box-shadow: 0 0 10px rgba(34, 197, 94, 0.85);
     }
-    .bottom-dock {
-      width: 100%;
-      max-width: 780px;
-      margin: 0 auto;
+    .panel-toggle-btn {
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(12, 16, 24, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .panel-toggle-btn:hover {
+      border-color: rgba(255, 122, 0, 0.55);
+      color: #ffffff;
+    }
+
+    /* Middle Collapsible Info Card (Left) */
+    .mid-area {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      min-height: 0;
+    }
+    .info-card {
+      width: 390px;
+      max-width: 92vw;
+      padding: 18px 20px;
+      border-radius: 16px;
+      background: rgba(12, 16, 24, 0.74);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+    .info-card.hidden {
+      opacity: 0;
+      transform: translateX(-20px);
+      pointer-events: none;
+    }
+    .tab-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      padding: 4px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #ff7a00, #ff9933);
+      color: #0b0d12;
+      box-shadow: 0 4px 14px rgba(255, 122, 0, 0.35);
+    }
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .key-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 34px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(255, 122, 0, 0.16);
+      border: 1px solid rgba(255, 122, 0, 0.42);
+      color: #ffb86b;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+    .rule-item {
+      display: flex;
+      gap: 9px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+    .rule-num {
+      color: #ff8c1a;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .patch-badge {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 122, 0, 0.18);
+      border: 1px solid rgba(255, 122, 0, 0.42);
+      color: #ffb86b;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+    }
+    .patch-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    /* Bottom Dock: 4-Stage Progress + Music Player */
+    .bottom-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 28px;
+    }
+    .progress-dock {
+      flex: 1;
+      max-width: 760px;
+    }
+    .stages-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .stage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+      transition: all 0.25s ease;
+    }
+    .stage-pill.done {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #86efac;
+    }
+    .stage-pill.active {
+      background: rgba(255, 122, 0, 0.18);
+      border-color: rgba(255, 122, 0, 0.55);
+      color: #ffbe76;
     }
     .tip-box {
-      text-align: center;
-      font-size: 13.5px;
-      color: #e2e8f0;
-      margin-bottom: 18px;
-      min-height: 22px;
-      transition: opacity 0.35s ease;
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+      min-height: 20px;
+      transition: opacity 0.32s ease;
     }
     .tip-box.fading { opacity: 0; }
+
     .meta-row {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .stage-label {
       font-size: 13px;
       font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #cbd5e1;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 82%;
     }
     .pct-label {
-      font-size: 18px;
+      font-size: 19px;
       font-weight: 800;
       color: #ff9e44;
       font-variant-numeric: tabular-nums;
@@ -142,32 +341,31 @@
       width: 6%;
       border-radius: 999px;
       background: linear-gradient(90deg, #ff6a00, #ffb84d);
-      box-shadow: 0 0 16px rgba(255, 122, 0, 0.72);
+      box-shadow: 0 0 18px rgba(255, 122, 0, 0.78);
       transition: width 0.25s ease;
     }
+
+    /* Ambient Music Player with 4-Bar Equalizer */
     .music-pill {
-      position: fixed;
-      right: 36px;
-      bottom: 34px;
-      z-index: 4;
       display: none;
       align-items: center;
-      gap: 10px;
-      padding: 8px 14px;
+      gap: 11px;
+      padding: 10px 15px;
       border-radius: 999px;
-      background: rgba(12, 16, 24, 0.78);
+      background: rgba(12, 16, 24, 0.80);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(14px);
+      backdrop-filter: blur(16px);
       color: #f8fafc;
       font-size: 12px;
+      flex-shrink: 0;
     }
     .music-pill.visible { display: inline-flex; }
     .music-toggle {
-      width: 28px;
-      height: 28px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
-      border: 1px solid rgba(255, 122, 0, 0.45);
-      background: rgba(255, 122, 0, 0.18);
+      border: 1px solid rgba(255, 122, 0, 0.48);
+      background: rgba(255, 122, 0, 0.20);
       color: #ff9e44;
       font-size: 12px;
       font-weight: 800;
@@ -175,25 +373,49 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      transition: background 0.2s ease;
     }
-    .music-toggle:hover { background: rgba(255, 122, 0, 0.32); }
+    .music-toggle:hover { background: rgba(255, 122, 0, 0.34); }
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2.5px;
+      height: 14px;
+    }
+    .eq-bars span {
+      width: 2.5px;
+      height: 4px;
+      border-radius: 2px;
+      background: #ff8c1a;
+      transition: height 0.2s ease;
+    }
+    .music-pill.playing .eq-bars span:nth-child(1) { animation: eq 0.75s ease-in-out infinite alternate; }
+    .music-pill.playing .eq-bars span:nth-child(2) { animation: eq 0.55s ease-in-out 0.15s infinite alternate; }
+    .music-pill.playing .eq-bars span:nth-child(3) { animation: eq 0.85s ease-in-out 0.3s infinite alternate; }
+    .music-pill.playing .eq-bars span:nth-child(4) { animation: eq 0.62s ease-in-out 0.08s infinite alternate; }
+    @keyframes eq {
+      0% { height: 4px; }
+      100% { height: 14px; }
+    }
     .music-meta {
       display: flex;
       flex-direction: column;
       gap: 1px;
     }
-    .music-title { font-weight: 700; color: #ffffff; font-size: 12px; }
+    .music-title { font-weight: 700; color: #ffffff; font-size: 12.5px; }
     .music-hint { color: #94a3b8; font-size: 10.5px; }
     .music-vol {
-      width: 72px;
+      width: 76px;
       accent-color: #ff7a00;
       cursor: pointer;
     }
   </style>
 </head>
 <body>
-  <div class="bg-wrap">
-    <img class="bg-img" src="bg.jpg" alt="" />
+  <div class="bg-stage" aria-hidden="true">
+    <img class="bg-slide active" src="bg.jpg" alt="" />
+    <img class="bg-slide" src="bg2.jpg" alt="" />
+    <img class="bg-slide" src="bg3.jpg" alt="" />
   </div>
   <div class="scrim"></div>
 
@@ -206,45 +428,118 @@
           <div class="brand-sub">DUAL FATE ROLEPLAY • LOS SANTOS</div>
         </div>
       </div>
-      <div class="guard-pill">
-        <span class="guard-dot"></span>
-        <span>DFIVE GUARD ACTIVE</span>
+      <div class="top-right">
+        <button type="button" class="panel-toggle-btn" id="panelToggleBtn">Ẩn bảng thông tin</button>
+        <div class="guard-pill">
+          <span class="guard-dot"></span>
+          <span>DFIVE GUARD ACTIVE</span>
+        </div>
       </div>
     </header>
 
-    <section class="bottom-dock">
-      <div class="tip-box" id="tipBox">Chào mừng bạn đến với Dual Fate Roleplay — Chúc bạn có những giờ phút nhập vai thật trọn vẹn!</div>
-      <div class="meta-row">
-        <span class="stage-label" id="stageLabel">Đang khởi tạo bản đồ & tài nguyên thành phố...</span>
-        <span class="pct-label" id="pctLabel">0%</span>
-      </div>
-      <div class="track">
-        <div class="fill" id="progressFill"></div>
-      </div>
-    </section>
-  </div>
+    <main class="mid-area">
+      <aside class="info-card" id="infoCard">
+        <div class="tab-row">
+          <button type="button" class="tab-btn active" data-tab="keys">Phím tắt</button>
+          <button type="button" class="tab-btn" data-tab="rules">Luật RP</button>
+          <button type="button" class="tab-btn" data-tab="patch">Cập nhật</button>
+        </div>
 
-  <!-- Optional Ambient Music Player (auto-shows when html/audio/theme.mp3 is present) -->
-  <audio id="bgMusic" src="audio/theme.mp3" loop preload="auto"></audio>
-  <div class="music-pill" id="musicPill">
-    <button type="button" class="music-toggle" id="musicToggle" title="Bật/Tắt nhạc (Space)">▶</button>
-    <div class="music-meta">
-      <span class="music-title">Dual Fate — Midnight Ascent</span>
-      <span class="music-hint">Nhấn Space để tắt/mở</span>
-    </div>
-    <input type="range" class="music-vol" id="musicVol" min="0" max="100" value="35" aria-label="Âm lượng nhạc nền" />
+        <div class="tab-pane active" id="tab-keys">
+          <div class="key-row"><span>Menu tương tác nhanh (Radial)</span><span class="kbd">F1</span></div>
+          <div class="key-row"><span>Mở túi đồ / Hành trang</span><span class="kbd">TAB</span></div>
+          <div class="key-row"><span>Bật / tắt đàm thoại (Voice)</span><span class="kbd">N</span></div>
+          <div class="key-row"><span>Thắt dây an toàn trên xe</span><span class="kbd">B</span></div>
+          <div class="key-row"><span>Mở DFive Console kỹ thuật</span><span class="kbd">F8</span></div>
+        </div>
+
+        <div class="tab-pane" id="tab-rules">
+          <div class="rule-item"><span class="rule-num">01</span><span>Luôn giữ đúng vai diễn (IC), tuyệt đối không mang thông tin ngoài đời (OOC) vào tình huống RP.</span></div>
+          <div class="rule-item"><span class="rule-num">02</span><span>Nghiêm cấm RDM / VDM, phá hoại trải nghiệm người chơi khác hoặc lạm dụng bug game.</span></div>
+          <div class="rule-item"><span class="rule-num">03</span><span>Hệ thống DFive Anti-Cheat giám sát 24/7 — mọi hành vi gian lận sẽ bị khóa tài khoản vĩnh viễn.</span></div>
+          <div class="rule-item"><span class="rule-num">04</span><span>Tôn trọng mọi thành viên & Staff, xử lý tranh chấp văn minh qua kênh Ticket Discord.</span></div>
+        </div>
+
+        <div class="tab-pane" id="tab-patch">
+          <span class="patch-badge">SEASON 2 • v2.4.0</span>
+          <div class="patch-title">Underground Tuning & DFive Guard</div>
+          <div class="rule-item"><span class="rule-num">•</span><span>Bổ sung 35+ mẫu xe độ đêm Los Santos cùng hệ thống Nitro & ECU mới.</span></div>
+          <div class="rule-item"><span class="rule-num">•</span><span>Tối ưu hóa 25% tốc độ tải bản đồ & tăng FPS ổn định khu trung tâm.</span></div>
+          <div class="rule-item"><span class="rule-num">•</span><span>Tích hợp định danh DFive 48 ký tự đồng bộ trực tiếp với DFive Launcher.</span></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="bottom-row">
+      <section class="progress-dock">
+        <div class="stages-bar">
+          <span class="stage-pill active" id="st-0">1. Tải tài nguyên</span>
+          <span class="stage-pill" id="st-1">2. Nạp bản đồ</span>
+          <span class="stage-pill" id="st-2">3. Khởi chạy hệ thống</span>
+          <span class="stage-pill" id="st-3">4. Vào thành phố</span>
+        </div>
+        <div class="tip-box" id="tipBox">Chào mừng bạn đến với Dual Fate Roleplay — Chúc bạn có những giờ phút nhập vai thật trọn vẹn!</div>
+        <div class="meta-row">
+          <span class="stage-label" id="stageLabel">Đang khởi tạo bản đồ & tài nguyên thành phố...</span>
+          <span class="pct-label" id="pctLabel">0%</span>
+        </div>
+        <div class="track">
+          <div class="fill" id="progressFill"></div>
+        </div>
+      </section>
+
+      <audio id="bgMusic" src="audio/theme.mp3" loop preload="auto"></audio>
+      <div class="music-pill" id="musicPill">
+        <button type="button" class="music-toggle" id="musicToggle" title="Bật/Tắt nhạc (Space)">▶</button>
+        <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <div class="music-meta">
+          <span class="music-title">Dual Fate — Midnight Ascent</span>
+          <span class="music-hint">Nhấn Space để tắt/mở</span>
+        </div>
+        <input type="range" class="music-vol" id="musicVol" min="0" max="100" value="35" aria-label="Âm lượng nhạc nền" />
+      </div>
+    </footer>
   </div>
 
   <script>
     (function () {
-      const fill = document.getElementById('progressFill');
-      const pctLabel = document.getElementById('pctLabel');
-      const stageLabel = document.getElementById('stageLabel');
-      const tipBox = document.getElementById('tipBox');
+      // 1. Cinematic 3-Slide Crossfade (9s per slide)
+      const slides = Array.from(document.querySelectorAll('.bg-slide'));
+      let slideIdx = 0;
+      if (slides.length > 1) {
+        setInterval(() => {
+          slides[slideIdx].classList.remove('active');
+          slideIdx = (slideIdx + 1) % slides.length;
+          slides[slideIdx].classList.add('active');
+        }, 9000);
+      }
 
+      // 2. Collapsible Info Card & Tabs
+      const infoCard = document.getElementById('infoCard');
+      const panelToggleBtn = document.getElementById('panelToggleBtn');
+      let cardHidden = false;
+      panelToggleBtn.addEventListener('click', () => {
+        cardHidden = !cardHidden;
+        infoCard.classList.toggle('hidden', cardHidden);
+        panelToggleBtn.textContent = cardHidden ? 'Hiện bảng thông tin' : 'Ẩn bảng thông tin';
+      });
+
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+          btn.classList.add('active');
+          const pane = document.getElementById('tab-' + target);
+          if (pane) pane.classList.add('active');
+        });
+      });
+
+      // 3. Rotating RP Tips
+      const tipBox = document.getElementById('tipBox');
       const TIPS = [
-        'Mẹo RP: Luôn tôn trọng vai diễn (IC) và không mang thông tin ngoài đời (OOC) vào thành phố.',
-        'Mẹo phím tắt: Nhấn F8 để mở DFive Console, hoặc thiết lập phím tắt trong Cài đặt GTA V.',
+        'Mẹo RP: Luôn giữ đúng vai diễn (IC) và không mang thông tin ngoài đời (OOC) vào thành phố.',
+        'Mẹo phím tắt: Nhấn F1 để mở menu tương tác nhanh, hoặc Space để bật/tắt nhạc nền ngay lúc tải.',
         'Cộng đồng: Tham gia Discord Dual Fate để cập nhật sự kiện tuần và giải đua xe Underground Tuning.',
         'Bảo mật: Hệ thống DFive Anti-Cheat đang bảo vệ thành phố 24/7 cho trải nghiệm công bằng nhất.'
       ];
@@ -256,32 +551,34 @@
           tipBox.textContent = TIPS[tipIdx];
           tipBox.classList.remove('fading');
         }, 320);
-      }, 6000);
+      }, 6500);
 
+      // 4. Real 4-Stage FXServer Progress Tracker
+      const fill = document.getElementById('progressFill');
+      const pctLabel = document.getElementById('pctLabel');
+      const stageLabel = document.getElementById('stageLabel');
+      const stagePills = [0, 1, 2, 3].map((i) => document.getElementById('st-' + i));
       let currentPct = 0;
+
+      function updateStagePills(pct) {
+        const activeIdx = pct < 28 ? 0 : pct < 62 ? 1 : pct < 92 ? 2 : 3;
+        stagePills.forEach((el, idx) => {
+          if (!el) return;
+          el.classList.toggle('done', idx < activeIdx || pct >= 100);
+          el.classList.toggle('active', idx === activeIdx && pct < 100);
+        });
+      }
+
       function setProgress(pct, label) {
         const clamped = Math.max(currentPct, Math.min(100, Math.round(pct)));
         currentPct = clamped;
         fill.style.width = Math.max(4, clamped) + '%';
         pctLabel.textContent = clamped + '%';
+        updateStagePills(clamped);
         if (label) stageLabel.textContent = label;
       }
 
-      window.addEventListener('message', (e) => {
-        const d = e.data;
-        if (!d || typeof d !== 'object') return;
-        if (d.eventName === 'loadProgress' && typeof d.loadFraction === 'number') {
-          setProgress(d.loadFraction * 100);
-        } else if (d.eventName === 'onDataFileEntry' && d.name) {
-          stageLabel.textContent = 'Đang nạp dữ liệu thành phố: ' + d.name;
-        } else if (d.eventName === 'initFunctionInvoking' && d.name) {
-          stageLabel.textContent = 'Đang khởi chạy hệ thống: ' + d.name;
-        } else if (d.eventName === 'startInitFunctionOrder') {
-          stageLabel.textContent = 'Đang chuẩn bị vào thành phố Los Santos...';
-        }
-      });
-
-      // Ambient Loading Music Controller (gracefully hidden if audio/theme.mp3 is absent)
+      // 5. Ambient Music Player (Dual Fate — Midnight Ascent)
       const audio = document.getElementById('bgMusic');
       const pill = document.getElementById('musicPill');
       const toggleBtn = document.getElementById('musicToggle');
@@ -299,7 +596,9 @@
       audio.volume = savedMuted ? 0 : savedVol / 100;
 
       function syncToggleIcon() {
-        toggleBtn.textContent = (!audio.paused && audio.volume > 0 && !savedMuted) ? '❚❚' : '▶';
+        const isPlaying = !audio.paused && audio.volume > 0 && !savedMuted;
+        toggleBtn.textContent = isPlaying ? '❚❚' : '▶';
+        pill.classList.toggle('playing', isPlaying);
       }
 
       function toggleMusic() {
@@ -346,6 +645,34 @@
         if (ev.code === 'Space' && pill.classList.contains('visible')) {
           ev.preventDefault();
           toggleMusic();
+        }
+      });
+
+      // Listen to real FXServer loading events + smooth dfive:shutdown handoff
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.eventName === 'loadProgress' && typeof d.loadFraction === 'number') {
+          setProgress(d.loadFraction * 100);
+        } else if (d.eventName === 'onDataFileEntry' && d.name) {
+          stageLabel.textContent = 'Đang nạp dữ liệu thành phố: ' + d.name;
+        } else if (d.eventName === 'initFunctionInvoking' && d.name) {
+          stageLabel.textContent = 'Đang khởi chạy hệ thống: ' + d.name;
+        } else if (d.eventName === 'startInitFunctionOrder') {
+          stageLabel.textContent = 'Đang chuẩn bị vào thành phố Los Santos...';
+        } else if (d.eventName === 'dfive:shutdown') {
+          setProgress(100, 'Chào mừng đến với Dual Fate Roleplay!');
+          document.body.classList.add('is-exiting');
+          try {
+            const fade = setInterval(() => {
+              if (audio.volume > 0.05) {
+                audio.volume = Math.max(0, audio.volume - 0.05);
+              } else {
+                audio.pause();
+                clearInterval(fade);
+              }
+            }, 40);
+          } catch (_) {}
         }
       });
     })();

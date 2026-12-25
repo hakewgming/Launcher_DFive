@@ -1449,6 +1449,85 @@ end"#;
     }
 }
 
+const DFIVE_LOADSCREEN_MANIFEST: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/fxmanifest.lua");
+const DFIVE_LOADSCREEN_CLIENT: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/client.lua");
+const DFIVE_LOADSCREEN_HTML: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/index.html");
+const DFIVE_LOADSCREEN_BG1: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/bg.jpg");
+const DFIVE_LOADSCREEN_BG2: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/bg2.jpg");
+const DFIVE_LOADSCREEN_BG3: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/bg3.jpg");
+const DFIVE_LOADSCREEN_LOGO: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/logo.png");
+const DFIVE_LOADSCREEN_BGM: &[u8] =
+    include_bytes!("../../../fxserver-resources/dfive_loadingscreen/html/audio/theme.mp3");
+
+fn write_if_size_differs(path: &Path, bytes: &[u8]) {
+    let same = fs::metadata(path)
+        .map(|m| m.len() == bytes.len() as u64)
+        .unwrap_or(false);
+    if !same {
+        let _ = fs::write(path, bytes);
+    }
+}
+
+fn ensure_dfive_loadingscreen_resource(base_dir: &Path) {
+    let ls_dir = base_dir
+        .join("resources")
+        .join("[dfive]")
+        .join("dfive_loadingscreen");
+    let html_dir = ls_dir.join("html");
+    let audio_dir = html_dir.join("audio");
+    if fs::create_dir_all(&audio_dir).is_err() {
+        return;
+    }
+
+    let _ = fs::write(ls_dir.join("fxmanifest.lua"), DFIVE_LOADSCREEN_MANIFEST);
+    let _ = fs::write(ls_dir.join("client.lua"), DFIVE_LOADSCREEN_CLIENT);
+    let _ = fs::write(html_dir.join("index.html"), DFIVE_LOADSCREEN_HTML);
+    write_if_size_differs(&html_dir.join("bg.jpg"), DFIVE_LOADSCREEN_BG1);
+    write_if_size_differs(&html_dir.join("bg2.jpg"), DFIVE_LOADSCREEN_BG2);
+    write_if_size_differs(&html_dir.join("bg3.jpg"), DFIVE_LOADSCREEN_BG3);
+    write_if_size_differs(&html_dir.join("logo.png"), DFIVE_LOADSCREEN_LOGO);
+    write_if_size_differs(&audio_dir.join("theme.mp3"), DFIVE_LOADSCREEN_BGM);
+
+    // Replace default qb-loading with dfive_loadingscreen in server.cfg automatically
+    let cfg_path = base_dir.join("server.cfg");
+    if let Ok(raw) = fs::read_to_string(&cfg_path) {
+        let mut changed = false;
+        let mut has_dfive_ls = false;
+        let mut out_lines: Vec<String> = Vec::new();
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            let lower = trimmed.to_lowercase();
+            if lower.starts_with("ensure dfive_loadingscreen")
+                || lower.starts_with("start dfive_loadingscreen")
+            {
+                has_dfive_ls = true;
+                out_lines.push(line.to_string());
+            } else if !trimmed.starts_with('#')
+                && (lower == "ensure qb-loading" || lower == "start qb-loading")
+            {
+                out_lines.push(format!("# {trimmed} # replaced by dfive_loadingscreen"));
+                changed = true;
+            } else {
+                out_lines.push(line.to_string());
+            }
+        }
+        if !has_dfive_ls {
+            out_lines.push("ensure dfive_loadingscreen".to_string());
+            changed = true;
+        }
+        if changed {
+            let _ = fs::write(&cfg_path, out_lines.join("\n") + "\n");
+        }
+    }
+}
+
 fn ensure_dfive_bridge_resource(base_dir: &Path) -> Result<(), String> {
     let bridge_dir = base_dir.join("resources").join("[dfive]").join("dfive_bridge");
     fs::create_dir_all(&bridge_dir)
@@ -1458,6 +1537,7 @@ fn ensure_dfive_bridge_resource(base_dir: &Path) -> Result<(), String> {
     fs::write(bridge_dir.join("server.lua"), DFIVE_BRIDGE_SERVER_LUA)
         .map_err(|e| format!("Không thể ghi dfive_bridge/server.lua: {e}"))?;
     ensure_qbcore_dfive_license_patch(base_dir);
+    ensure_dfive_loadingscreen_resource(base_dir);
     Ok(())
 }
 
