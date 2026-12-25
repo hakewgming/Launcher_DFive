@@ -4213,3 +4213,568 @@ body,
   color: var(--df-text);
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
 }
+
+
+/* ============================================================================
+   Riot Client 2-Column AuthScreen (Dark & Light Mode Synced)
+   ============================================================================ */
+
+.riot-auth-shell {
+  display: grid;
+  grid-template-columns: 440px 1fr;
+  background: var(--df-bg);
+  color: var(--df-text);
+}
+
+.riot-auth-sidebar {
+  position: relative;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 40px 38px 32px;
+  background: var(--df-surface-solid);
+  border-right: 1px solid var(--df-border);
+  overflow-y: auto;
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.riot-auth-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.riot-auth-logo-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  padding: 6px;
+  background: rgba(15, 18, 26, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.riot-auth-brush-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 8px rgba(180, 215, 255, 0.24));
+}
+
+.riot-auth-wordmark {
+  height: 42px;
+  width: auto;
+  object-fit: contain;
+  margin-bottom: 8px;
+}
+
+[data-theme="light"] .riot-auth-wordmark {
+  filter: brightness(0.16) contrast(1.2);
+}
+
+.riot-auth-heading {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--df-text);
+  margin-bottom: 6px;
+}
+
+.riot-auth-subtitle {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--df-text-sub);
+}
+
+.riot-auth-update-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  background: rgba(255, 122, 0, 0.12);
+  border: 1px solid rgba(255, 122, 0, 0.36);
+}
+
+.riot-auth-update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.riot-auth-update-copy {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  color: var(--df-text-sub);
+}
+
+.riot-auth-update-copy strong {
+  color: var(--df-text);
+  font-size: 13px;
+}
+
+.riot-auth-update-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: none;
+  background: #ff7a00;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.riot-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--df-surface-subtle);
+  border: 1px solid var(--df-border);
+  margin-bottom: 18px;
+}
+
+.riot-auth-tab {
+  height: 36px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--df-text-sub);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.riot-auth-tab.active {
+  background: #ff7a00;
+  color: #ffffff;
+}
+
+.riot-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.riot-auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.riot-auth-field label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--df-text-sub);
+}
+
+.riot-auth-input-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.riot-auth-icon {
+  position: absolute;
+  left: 13px;
+  color: var(--df-text-muted);
+  pointer-events: none;
+}
+
+.riot-auth-input-box input {
+  width: 100%;
+  height: 44px;
+  padding: 0 40px 0 38px;
+  border-radius: 11px;
+  border: 1px solid var(--df-border);
+  background: var(--df-input-bg);
+  color: var(--df-text);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.riot-auth-input-box input:focus {
+  border-color: #ff7a00;
+  box-shadow: 0 0 0 3px rgba(255, 122, 0, 0.18);
+}
+
+.riot-auth-eye {
+  position: absolute;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--df-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.riot-auth-eye:hover {
+  color: var(--df-text);
+  background: var(--df-surface-hover);
+}
+
+.riot-auth-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--df-text-sub);
+  cursor: pointer;
+}
+
+.riot-auth-remember input {
+  accent-color: #ff7a00;
+  width: 15px;
+  height: 15px;
+}
+
+.riot-auth-error {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  color: #f87171;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-theme="light"] .riot-auth-error {
+  color: #dc2626;
+}
+
+.riot-auth-submit {
+  height: 48px;
+  border-radius: 13px;
+  border: none;
+  background: linear-gradient(135deg, #ff7a00 0%, #ff932e 100%);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  margin-top: 4px;
+  box-shadow: 0 10px 26px rgba(255, 122, 0, 0.34);
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.riot-auth-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.riot-auth-submit:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.riot-auth-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--df-border);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.riot-auth-trust {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--df-text-sub);
+}
+
+.riot-auth-diag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--df-border);
+  background: var(--df-surface-subtle);
+  color: var(--df-text-sub);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.riot-auth-diag-btn:hover {
+  background: var(--df-surface-hover);
+  color: var(--df-text);
+}
+
+.riot-auth-diag-result {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.riot-auth-diag-result.ok {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+}
+
+[data-theme="light"] .riot-auth-diag-result.ok {
+  color: #15803d;
+}
+
+.riot-auth-diag-result.warn {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+}
+
+[data-theme="light"] .riot-auth-diag-result.warn {
+  color: #b45309;
+}
+
+.riot-auth-visual {
+  position: relative;
+  overflow: hidden;
+  background: #080a0f;
+}
+
+.riot-auth-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.riot-auth-visual-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 10, 15, 0.38) 0%, transparent 25%);
+}
+
+/* ============================================================================
+   Riot Article Detail Reader Modal (Patch Notes)
+   ============================================================================ */
+
+.riot-patch-article.clickable {
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.riot-patch-article.clickable:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 122, 0, 0.5);
+}
+
+.riot-article-backdrop {
+  z-index: 90;
+}
+
+.riot-article-modal {
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--df-surface-solid);
+  border: 1px solid var(--df-border);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.58);
+  animation: riotPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.riot-article-hero {
+  position: relative;
+  width: 100%;
+  height: 250px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.riot-article-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.riot-article-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(10, 12, 18, 0.88) 0%, rgba(10, 12, 18, 0.18) 65%);
+}
+
+.riot-article-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(12, 15, 22, 0.72);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.riot-article-close:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+}
+
+.riot-article-hero-meta {
+  position: absolute;
+  left: 24px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.riot-article-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(15, 18, 25, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.riot-article-body {
+  padding: 24px 28px 28px;
+  overflow-y: auto;
+}
+
+.riot-article-body h2 {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--df-text);
+  margin-bottom: 6px;
+}
+
+.riot-article-sub {
+  font-size: 14px;
+  font-weight: 600;
+  color: #ff9e44;
+  margin-bottom: 14px;
+}
+
+.riot-article-desc {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--df-text-sub);
+  margin-bottom: 18px;
+}
+
+.riot-article-highlights {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--df-surface-subtle);
+  border: 1px solid var(--df-border);
+}
+
+.riot-article-highlights h4 {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--df-text);
+  margin-bottom: 12px;
+}
+
+.riot-article-highlights ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.riot-article-highlights li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--df-text-sub);
+}
+
+.riot-article-highlights li svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ============================================================================
+   Responsive Optimization for 1280x720 Windowed & 1366x768 Laptops
+   ============================================================================ */
+
+@media (max-height: 780px), (max-width: 1366px) {
+  .riot-hero-stage {
+    min-height: calc(100vh - 305px);
+    padding: 86px 64px 20px 64px;
+  }
+
+  .riot-hero-wordmark {
+    width: 276px;
+    margin-bottom: 18px;
+  }
+
+  .riot-news-zone {
+    padding: 0 64px 48px 64px;
+  }
+
+  .riot-editorial-header {
+    margin-bottom: 16px;
+  }
+
+  .riot-editorial-title {
+    font-size: 19px;
+  }
+
+  .riot-editorial-desc {
+    font-size: 13.5px;
+    margin-bottom: 12px;
+  }
+
+  .riot-media-controls {
+    bottom: 152px;
+  }
+
+  .riot-patch-details-section {
+    margin: 0 -64px -48px -64px;
+    padding: 32px 64px 52px 64px;
+  }
+
+  .riot-auth-shell {
+    grid-template-columns: 400px 1fr;
+  }
+
+  .riot-auth-sidebar {
+    padding: 28px 30px;
+  }
+}

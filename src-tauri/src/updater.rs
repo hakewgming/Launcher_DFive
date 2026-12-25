@@ -368,3 +368,156 @@ pub async fn run_auto_update(
     emit_progress(&app, "done", 100.0, "Cập nhật hoàn tất!", None);
     Ok(format!("Đã cập nhật lên phiên bản {}.", release.tag_name))
 }
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientUpdateCheckResult {
+    pub update_available: bool,
+    pub installed_version: Option<String>,
+    pub latest_version: String,
+    pub missing_binary: bool,
+}
+
+#[tauri::command]
+pub async fn check_client_update(
+    updater_url: String,
+    install_dir: String,
+) -> Result<ClientUpdateCheckResult, String> {
+    let target_root = PathBuf::from(&install_dir);
+    let version_file = target_root.join(".dfive_version");
+    let installed_version = fs::read_to_string(&version_file)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let missing_binary = !target_root.join("FiveM.exe").exists()
+        && !target_root.join("DFiveClient.exe").exists();
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let release: GitHubRelease = client
+        .get(&updater_url)
+        .header("User-Agent", "DFive-Launcher/1.0")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("Không thể kiểm tra bản DFive Client mới: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Lỗi đọc thông tin GitHub Release DFive Client: {e}"))?;
+
+    let update_available = missing_binary
+        || installed_version
+            .as_deref()
+            .map(|v| v != release.tag_name.as_str())
+            .unwrap_or(true);
+
+    Ok(ClientUpdateCheckResult {
+        update_available,
+        installed_version,
+        latest_version: release.tag_name,
+        missing_binary,
+    })
+}
+
+#[tauri::command]
+pub async fn verify_and_repair_client(
+    app: AppHandle,
+    mode: String,
+    updater_url: String,
+    install_dir: String,
+) -> Result<String, String> {
+    let target_root = PathBuf::from(&install_dir);
+    let manifest_path = target_root.join("manifest.json");
+    let version_file = target_root.join(".dfive_version");
+
+    emit_progress(
+        &app,
+        "verifying",
+        5.0,
+        "Đang kiểm tra tính toàn vẹn dữ liệu DFive Client...",
+        None,
+    );
+
+    let mut damaged_files: Vec<String> = Vec::new();
+    let has_exe = target_root.join("FiveM.exe").exists()
+        || target_root.join("DFiveClient.exe").exists();
+
+    if !has_exe || !manifest_path.exists() {
+        damaged_files.push("FiveM.exe / manifest.json".to_string());
+    } else if let Ok(raw) = fs::read_to_string(&manifest_path) {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(files) = val.get("files").and_then(|f| f.as_array()) {
+                let total = files.len().max(1);
+                for (idx, item) in files.iter().enumerate() {
+                    let rel = match item.get("path").and_then(|p| p.as_str()) {
+                        Some(p) => p,
+                        None => continue,
+                    };
+                    let expected_sha = item.get("sha256").and_then(|s| s.as_str());
+                    let file_path = target_root.join(rel);
+
+                    if idx % 20 == 0 || idx + 1 == total {
+                        let pct = 8.0 + ((idx + 1) as f64 / total as f64) * 72.0;
+                        emit_progress(
+                            &app,
+                            "verifying",
+                            pct,
+                            &format!("Đang kiểm tra ({}/{}) {}...", idx + 1, total, rel),
+                            Some(rel.to_string()),
+                        );
+                    }
+
+                    if !file_path.exists() {
+                        damaged_files.push(rel.to_string());
+                        if damaged_files.len() >= 3 {
+                            break;
+                        }
+                        continue;
+                    }
+
+                    if let Some(exp) = expected_sha {
+                        match sha256_file(&file_path) {
+                            Ok(actual) if actual.eq_ignore_ascii_case(exp) => {}
+                            _ => {
+                                damaged_files.push(rel.to_string());
+                                if damaged_files.len() >= 3 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if damaged_files.is_empty() {
+        emit_progress(
+            &app,
+            "done",
+            100.0,
+            "Toàn bộ file DFive Client đều nguyên vẹn!",
+            None,
+        );
+        return Ok("Toàn bộ dữ liệu DFive Client đều nguyên vẹn, không phát hiện file lỗi!".to_string());
+    }
+
+    emit_progress(
+        &app,
+        "downloading",
+        10.0,
+        &format!(
+            "Phát hiện file thiếu/hỏng ({}) — đang tải lại bản chuẩn...",
+            damaged_files.join(", ")
+        ),
+        None,
+    );
+
+    let _ = fs::remove_file(&version_file);
+    run_auto_update(app, mode, updater_url, install_dir).await
+}

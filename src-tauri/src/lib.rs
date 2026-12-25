@@ -49,6 +49,8 @@ pub fn run() {
             game::launch_game,
             server::fetch_server_status,
             updater::run_auto_update,
+            updater::check_client_update,
+            updater::verify_and_repair_client,
             self_updater::check_app_self_update,
             self_updater::install_app_self_update,
             discord_rpc::update_discord_presence,

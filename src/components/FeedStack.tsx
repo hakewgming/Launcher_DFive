@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { Calendar, CheckCircle2, Tag, X } from "lucide-react";
 import type { HeroFeedItem, Language } from "@/types/launcher";
 
 interface FeedStackProps {
@@ -15,6 +17,17 @@ export function FeedStack({
   onSelect,
   onViewMore,
 }: FeedStackProps) {
+  const [readingItem, setReadingItem] = useState<HeroFeedItem | null>(null);
+
+  useEffect(() => {
+    if (!readingItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setReadingItem(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [readingItem]);
+
   // Featured editorial item (prefers the v2.4 update item like Riot Client headline)
   const featured =
     items.find((i) => i.category === "update") ?? items[0] ?? null;
@@ -42,7 +55,7 @@ export function FeedStack({
         <button
           type="button"
           className="riot-learn-more-btn"
-          onClick={onViewMore}
+          onClick={() => (featured ? setReadingItem(featured) : onViewMore())}
         >
           {language === "vi" ? "XEM THÊM" : "LEARN MORE"}
         </button>
@@ -62,7 +75,10 @@ export function FeedStack({
               key={item.id}
               type="button"
               className={`riot-news-card ${isActive ? "active" : ""}`}
-              onClick={() => onSelect(item.id)}
+              onClick={() => {
+                onSelect(item.id);
+                setReadingItem(item);
+              }}
             >
               <div className="riot-news-card-media">
                 <img src={item.artwork} alt={title} draggable={false} />
@@ -83,7 +99,7 @@ export function FeedStack({
         })}
       </div>
 
-      {/* Scroll-revealed full News & Patch Notes section on #0F1115 */}
+      {/* Scroll-revealed full News & Patch Notes section */}
       <div className="riot-patch-details-section">
         <div className="riot-patch-section-head">
           <h3>
@@ -110,7 +126,11 @@ export function FeedStack({
             const badge = language === "vi" ? item.badgeVi : item.badgeEn;
 
             return (
-              <article key={item.id} className="riot-patch-article">
+              <article
+                key={item.id}
+                className="riot-patch-article clickable"
+                onClick={() => setReadingItem(item)}
+              >
                 <div className="riot-patch-thumb">
                   <img src={item.artwork} alt={title} draggable={false} />
                 </div>
@@ -139,6 +159,101 @@ export function FeedStack({
           })}
         </div>
       </div>
+
+      {/* Article Detail Reader Modal */}
+      {readingItem && (
+        <div
+          className="glass-panel-backdrop riot-article-backdrop"
+          onClick={() => setReadingItem(null)}
+        >
+          <article
+            className="riot-article-modal"
+            onClick={(e) => e.stopPropagation()}
+            aria-label={
+              language === "vi" ? readingItem.titleVi : readingItem.titleEn
+            }
+          >
+            <div className="riot-article-hero">
+              <img
+                src={readingItem.artwork}
+                alt={
+                  language === "vi" ? readingItem.titleVi : readingItem.titleEn
+                }
+              />
+              <div className="riot-article-hero-scrim" />
+              <button
+                type="button"
+                className="riot-article-close"
+                onClick={() => setReadingItem(null)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+              <div className="riot-article-hero-meta">
+                <span
+                  className={`riot-news-tag inline ${readingItem.category}`}
+                >
+                  {language === "vi"
+                    ? readingItem.badgeVi
+                    : readingItem.badgeEn}
+                </span>
+                {readingItem.version && (
+                  <span className="riot-article-chip">
+                    <Tag size={12} />
+                    <span>{readingItem.version}</span>
+                  </span>
+                )}
+                {readingItem.date && (
+                  <span className="riot-article-chip">
+                    <Calendar size={12} />
+                    <span>{readingItem.date}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="riot-article-body">
+              <h2>
+                {language === "vi" ? readingItem.titleVi : readingItem.titleEn}
+              </h2>
+              <p className="riot-article-sub">
+                {language === "vi"
+                  ? readingItem.subtitleVi
+                  : readingItem.subtitleEn}
+              </p>
+              <p className="riot-article-desc">
+                {language === "vi"
+                  ? readingItem.descriptionVi
+                  : readingItem.descriptionEn}
+              </p>
+
+              {(language === "vi"
+                ? readingItem.highlightsVi
+                : readingItem.highlightsEn
+              ).length > 0 && (
+                <div className="riot-article-highlights">
+                  <h4>
+                    {language === "vi"
+                      ? "Nội dung nổi bật"
+                      : "Key Highlights"}
+                  </h4>
+                  <ul>
+                    {(language === "vi"
+                      ? readingItem.highlightsVi
+                      : readingItem.highlightsEn
+                    ).map((hl, idx) => (
+                      <li key={idx}>
+                        <CheckCircle2 size={15} color="#ff7a00" />
+                        <span>{hl}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </article>
+        </div>
+      )}
     </section>
   );
 }

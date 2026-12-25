@@ -10,6 +10,7 @@ import {
   Moon,
   Save,
   Search,
+  ShieldCheck,
   Sliders,
   Sun,
   Trash2,
@@ -41,6 +42,7 @@ interface SettingsOverlayProps {
   onToggleTheme?: () => void;
   authUser?: AuthUserInfo | null;
   isClearingCache?: boolean;
+  isVerifyingFiles?: boolean;
   onChangePassword?: (
     oldPassword: string,
     newPassword: string
@@ -50,6 +52,7 @@ interface SettingsOverlayProps {
   onLivePreviewAudio?: (volume: number, muted: boolean) => void;
   onLivePreviewWindowMode?: (mode: WindowDisplayMode) => void;
   onClearCache: () => void;
+  onVerifyAndRepair?: () => void;
   onClose: () => void;
   onToast: (message: string) => void;
 }
@@ -61,12 +64,14 @@ export function SettingsOverlay({
   onToggleTheme,
   authUser,
   isClearingCache = false,
+  isVerifyingFiles = false,
   onChangePassword,
   onLogout,
   onSave,
   onLivePreviewAudio,
   onLivePreviewWindowMode,
   onClearCache,
+  onVerifyAndRepair,
   onClose,
   onToast,
 }: SettingsOverlayProps) {
@@ -568,6 +573,49 @@ export function SettingsOverlay({
                     />
                   </div>
                 </div>
+
+                {/* Verify & Repair DFive Client Files */}
+                {onVerifyAndRepair && (
+                  <div className="settings-v2-card settings-v2-cache-card">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        <ShieldCheck size={16} color="#ff9e44" />
+                        <span>
+                          {isVi
+                            ? "Kiểm tra & Sửa lỗi file game"
+                            : "Verify & Repair Client Files"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Đối chiếu mã SHA-256 theo manifest.json và tự động tải bù nếu thiếu hoặc hỏng DLL."
+                          : "Verify SHA-256 hashes against manifest.json and automatically repair missing or damaged files."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      disabled={isVerifyingFiles}
+                      style={{
+                        borderColor: "rgba(255, 122, 0, 0.45)",
+                        color: "#ff9e44",
+                        whiteSpace: "nowrap",
+                      }}
+                      onClick={onVerifyAndRepair}
+                    >
+                      <ShieldCheck size={14} />
+                      <span>
+                        {isVerifyingFiles
+                          ? isVi
+                            ? "Đang kiểm tra..."
+                            : "Verifying..."
+                          : isVi
+                            ? "Kiểm tra & Sửa lỗi"
+                            : "Verify & Repair"}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {/* Clear Cache Card (only inside Settings) */}
                 <div className="settings-v2-card settings-v2-cache-card">

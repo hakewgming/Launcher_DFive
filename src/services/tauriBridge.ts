@@ -161,6 +161,54 @@ export async function runAutoUpdate(
   }
 }
 
+export interface ClientUpdateCheckResult {
+  updateAvailable: boolean;
+  installedVersion: string | null;
+  latestVersion: string;
+  missingBinary: boolean;
+}
+
+export async function checkClientUpdate(
+  updaterUrl: string,
+  installDir: string
+): Promise<ClientUpdateCheckResult | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<ClientUpdateCheckResult>("check_client_update", {
+      updaterUrl,
+      installDir,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyAndRepairClient(
+  mode: "github" | "cdn",
+  updaterUrl: string,
+  installDir: string,
+  onProgress: (p: UpdateProgress) => void
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Kiểm tra & Sửa lỗi chỉ hoạt động trên ứng dụng Desktop DFive.");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<UpdateProgress>("update-progress", (ev) => {
+    onProgress(ev.payload);
+  });
+  try {
+    return await invoke<string>("verify_and_repair_client", {
+      mode,
+      updaterUrl,
+      installDir,
+    });
+  } finally {
+    unlisten();
+  }
+}
+
 export async function launchGame(params: {
   gtaPath: string;
   clientPath: string;

@@ -22,6 +22,7 @@ import {
   applyWindowDisplayMode,
   bootstrapWorkspace,
   checkAppSelfUpdate,
+  checkClientUpdate,
   clearClientCache,
   DEFAULT_SETTINGS,
   detectGtaPath,
@@ -36,6 +37,7 @@ import {
   saveSettings,
   startAntiCheatWatchdog,
   updateDiscordPresence,
+  verifyAndRepairClient,
   windowMinimize,
   windowStartDragging,
 } from "@/services/tauriBridge";
@@ -93,9 +95,13 @@ export default function App() {
   });
   const [pendingAppUpdate, setPendingAppUpdate] =
     useState<PendingAppUpdate | null>(null);
+  const [pendingClientUpdate, setPendingClientUpdate] = useState<string | null>(
+    null
+  );
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isLaunching, setIsLaunching] = useState(false);
   const [isClearingCache, setIsClearingCache] = useState(false);
+  const [isVerifyingFiles, setIsVerifyingFiles] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [stuckClientMsg, setStuckClientMsg] = useState<string | null>(null);
   const [authToken, setAuthToken] = useState<string>(() => getSavedAuthToken());
@@ -213,8 +219,8 @@ export default function App() {
     };
   }, []);
 
-  // Single lightweight version comparison against GitHub Release (NO auto-download, NO timer, NO popup).
-  // If a newer release exists, switches the main Play button to the white "CẬP NHẬT" button for manual update.
+  // Single lightweight version comparison against GitHub Releases for both Launcher and DFiveClient (NO auto-download).
+  // If a newer release exists, switches the main Play button to the white "Cập nhật" button for manual update.
   useEffect(() => {
     if (!bootReady) return;
     let active = true;
@@ -232,12 +238,29 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Offline or unreachable — keep Play button in default orange state
+        // Offline or unreachable
       });
+
+    void checkClientUpdate(
+      LAUNCHER_CONFIG.updater.githubReleasesUrl,
+      settings.clientPath
+    )
+      .then((clientUpd) => {
+        if (!active) return;
+        if (clientUpd?.updateAvailable) {
+          setPendingClientUpdate(clientUpd.latestVersion);
+        } else {
+          setPendingClientUpdate(null);
+        }
+      })
+      .catch(() => {
+        // Offline or unreachable
+      });
+
     return () => {
       active = false;
     };
-  }, [bootReady]);
+  }, [bootReady, settings.clientPath]);
 
   // Sync live Launcher CMS (VPS IP, Port, logos, images, text, news, notifications)
   // from GitHub Raw HTTPS (for all internet players) + local DFive Admin (for VPS testing)
@@ -419,32 +442,80 @@ export default function App() {
     }
   };
 
+  const handleVerifyAndRepair = async () => {
+    if (isVerifyingFiles) return;
+    setIsVerifyingFiles(true);
+    setActiveTab("home");
+    try {
+      const updaterMode = LAUNCHER_CONFIG.updater.defaultMode;
+      const updaterUrl =
+        updaterMode === "cdn"
+          ? LAUNCHER_CONFIG.updater.cdnManifestUrl
+          : LAUNCHER_CONFIG.updater.githubReleasesUrl;
+      const result = await verifyAndRepairClient(
+        updaterMode,
+        updaterUrl,
+        settings.clientPath,
+        (p) => setUpdateProgress(p)
+      );
+      setPendingClientUpdate(null);
+      showToast(result);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsVerifyingFiles(false);
+      window.setTimeout(() => {
+        setUpdateProgress({ stage: "idle", progress: 0, message: "" });
+      }, 900);
+    }
+  };
+
   const handleManualCheckUpdate = async () => {
     setActiveTab("home");
     if (isCheckingUpdate) return;
     setIsCheckingUpdate(true);
     try {
-      const upd = await checkAppSelfUpdate(
-        "hakewgming/Launcher_DFive",
-        "v1.0.0-latest"
-      );
+      const [upd, clientUpd] = await Promise.all([
+        checkAppSelfUpdate("hakewgming/Launcher_DFive", "v1.0.0-latest"),
+        checkClientUpdate(
+          LAUNCHER_CONFIG.updater.githubReleasesUrl,
+          settings.clientPath
+        ),
+      ]);
+
       if (upd?.updateAvailable) {
         setPendingAppUpdate({
           latestSha: upd.latestSha,
           downloadUrl: upd.downloadUrl,
           apiAssetUrl: upd.apiAssetUrl,
         });
-        showToast(
-          settings.language === "vi"
-            ? `Đã tìm thấy bản cập nhật mới (#${upd.latestSha})! Bấm nút "CẬP NHẬT" để cài đặt.`
-            : `New update found (#${upd.latestSha})! Click "UPDATE" to install.`
-        );
       } else {
         setPendingAppUpdate(null);
+      }
+
+      if (clientUpd?.updateAvailable) {
+        setPendingClientUpdate(clientUpd.latestVersion);
+      } else {
+        setPendingClientUpdate(null);
+      }
+
+      if (upd?.updateAvailable) {
         showToast(
           settings.language === "vi"
-            ? "DFive Launcher đã ở phiên bản mới nhất!"
-            : "DFive Launcher is already up to date!"
+            ? `Đã tìm thấy bản cập nhật Launcher mới (#${upd.latestSha})! Bấm nút "Cập nhật" để cài đặt.`
+            : `New Launcher update found (#${upd.latestSha})! Click "Update" to install.`
+        );
+      } else if (clientUpd?.updateAvailable) {
+        showToast(
+          settings.language === "vi"
+            ? `Đã có bản DFive Client mới (${clientUpd.latestVersion})! Bấm nút "Cập nhật" để tải.`
+            : `New DFive Client available (${clientUpd.latestVersion})! Click "Update" to download.`
+        );
+      } else {
+        showToast(
+          settings.language === "vi"
+            ? "Launcher và DFive Client đều đã ở phiên bản mới nhất!"
+            : "Both Launcher and DFive Client are up to date!"
         );
       }
     } catch (err) {
@@ -456,41 +527,57 @@ export default function App() {
 
   const handleApplyManualUpdate = async () => {
     playClickSfx();
-    if (!pendingAppUpdate) return;
+    if (!pendingAppUpdate && !pendingClientUpdate) return;
     try {
-      setUpdateProgress({
-        stage: "downloading",
-        progress: 5,
-        message:
+      if (pendingAppUpdate) {
+        setUpdateProgress({
+          stage: "downloading",
+          progress: 5,
+          message:
+            settings.language === "vi"
+              ? `Đang tải bản cập nhật Launcher #${pendingAppUpdate.latestSha}...`
+              : `Downloading Launcher update #${pendingAppUpdate.latestSha}...`,
+        });
+        await installAppSelfUpdate(
+          pendingAppUpdate.downloadUrl,
+          pendingAppUpdate.apiAssetUrl,
+          (p) => {
+            setUpdateProgress({
+              stage: p.progress >= 100 ? "verifying" : "downloading",
+              progress: p.progress,
+              message: p.message,
+            });
+          }
+        );
+        setUpdateProgress({
+          stage: "verifying",
+          progress: 100,
+          message:
+            settings.language === "vi"
+              ? "Cập nhật hoàn tất!"
+              : "Update complete!",
+        });
+        setPendingAppUpdate(null);
+        showToast(
           settings.language === "vi"
-            ? `Đang tải bản cập nhật #${pendingAppUpdate.latestSha}...`
-            : `Downloading update #${pendingAppUpdate.latestSha}...`,
-      });
-      await installAppSelfUpdate(
-        pendingAppUpdate.downloadUrl,
-        pendingAppUpdate.apiAssetUrl,
-        (p) => {
-          setUpdateProgress({
-            stage: p.progress >= 100 ? "verifying" : "downloading",
-            progress: p.progress,
-            message: p.message,
-          });
-        }
-      );
-      setUpdateProgress({
-        stage: "verifying",
-        progress: 100,
-        message:
-          settings.language === "vi"
-            ? "Cập nhật hoàn tất!"
-            : "Update complete!",
-      });
-      setPendingAppUpdate(null);
-      showToast(
-        settings.language === "vi"
-          ? "Đã cài đặt cập nhật xong! Bấm CHƠI NGAY để vào game."
-          : "Update installed! Click PLAY NOW to enter the game."
-      );
+            ? "Đã cài đặt cập nhật Launcher xong! Bấm Chơi ngay để vào game."
+            : "Launcher update installed! Click Play to enter the game."
+        );
+      } else if (pendingClientUpdate) {
+        const updaterMode = LAUNCHER_CONFIG.updater.defaultMode;
+        const updaterUrl =
+          updaterMode === "cdn"
+            ? LAUNCHER_CONFIG.updater.cdnManifestUrl
+            : LAUNCHER_CONFIG.updater.githubReleasesUrl;
+        const result = await runAutoUpdate(
+          updaterMode,
+          updaterUrl,
+          settings.clientPath,
+          (p) => setUpdateProgress(p)
+        );
+        setPendingClientUpdate(null);
+        showToast(result);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -793,9 +880,13 @@ export default function App() {
             language={settings.language}
             brandName={cms.brandName}
             updateProgress={updateProgress}
-            hasUpdateAvailable={Boolean(pendingAppUpdate)}
+            hasUpdateAvailable={Boolean(pendingAppUpdate || pendingClientUpdate)}
             pendingVersionLabel={
-              pendingAppUpdate ? `#${pendingAppUpdate.latestSha}` : undefined
+              pendingAppUpdate
+                ? `Launcher #${pendingAppUpdate.latestSha}`
+                : pendingClientUpdate
+                  ? `Client ${pendingClientUpdate}`
+                  : undefined
             }
             onSelectTab={setActiveTab}
             onScrollToNews={handleScrollToNews}
@@ -859,7 +950,9 @@ export default function App() {
                 serverStatus={serverStatus}
                 updateProgress={updateProgress}
                 isLaunching={isLaunching}
-                hasUpdateAvailable={Boolean(pendingAppUpdate)}
+                hasUpdateAvailable={Boolean(
+                  pendingAppUpdate || pendingClientUpdate
+                )}
                 wordmarkLogoUrl={cms.wordmarkLogoUrl}
                 playButtonText={
                   settings.language === "vi"
@@ -884,7 +977,6 @@ export default function App() {
               activeId={activeFeedItem.id}
               onSelect={(id) => {
                 setActiveFeedId(id);
-                handleScrollToTop();
               }}
               onViewMore={() => setActiveTab("updates")}
             />
@@ -911,6 +1003,7 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
           authUser={authUser}
           isClearingCache={isClearingCache}
+          isVerifyingFiles={isVerifyingFiles}
           onChangePassword={handleChangePassword}
           onLogout={() => void handleLogout()}
           onSave={(next) => void handleSaveSettings(next)}
@@ -919,6 +1012,7 @@ export default function App() {
             void applyWindowDisplayMode(mode)
           }
           onClearCache={() => void handleClearCache()}
+          onVerifyAndRepair={() => void handleVerifyAndRepair()}
           onClose={() => {
             applyBgmState(settings.bgmVolume ?? 35, Boolean(settings.bgmMuted));
             void applyWindowDisplayMode(settings.windowMode ?? "fullscreen");

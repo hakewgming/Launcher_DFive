@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dual Fate Roleplay — Đang vào thành phố</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080a0f;
+      color: #f8fafc;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .bg-wrap {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+    }
+    .bg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.76) saturate(1.06);
+      animation: kenBurns 22s ease-in-out infinite alternate;
+    }
+    @keyframes kenBurns {
+      0% { transform: scale(1); }
+      100% { transform: scale(1.06); }
+    }
+    .scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(8, 10, 15, 0.12) 0%, rgba(8, 10, 15, 0.72) 100%),
+        linear-gradient(0deg, rgba(8, 10, 15, 0.94) 0%, rgba(8, 10, 15, 0.45) 36%, transparent 66%);
+    }
+    .hud {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 36px 48px 42px;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand-logo {
+      width: 48px;
+      height: 48px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 10px rgba(180, 215, 255, 0.25));
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: #ffffff;
+    }
+    .brand-sub {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      color: rgba(203, 213, 225, 0.78);
+      margin-top: 2px;
+    }
+    .guard-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 18, 26, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #e2e8f0;
+    }
+    .guard-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.85);
+    }
+    .bottom-dock {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    .tip-box {
+      text-align: center;
+      font-size: 13.5px;
+      color: #e2e8f0;
+      margin-bottom: 18px;
+      min-height: 22px;
+      transition: opacity 0.35s ease;
+    }
+    .tip-box.fading { opacity: 0; }
+    .meta-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .stage-label {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #cbd5e1;
+    }
+    .pct-label {
+      font-size: 18px;
+      font-weight: 800;
+      color: #ff9e44;
+      font-variant-numeric: tabular-nums;
+    }
+    .track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .fill {
+      height: 100%;
+      width: 6%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff6a00, #ffb84d);
+      box-shadow: 0 0 16px rgba(255, 122, 0, 0.72);
+      transition: width 0.25s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-wrap">
+    <img class="bg-img" src="bg.jpg" alt="" />
+  </div>
+  <div class="scrim"></div>
+
+  <div class="hud">
+    <header class="top-bar">
+      <div class="brand">
+        <img class="brand-logo" src="logo.png" alt="DFive" />
+        <div>
+          <div class="brand-title">DUAL FATE</div>
+          <div class="brand-sub">DUAL FATE ROLEPLAY • LOS SANTOS</div>
+        </div>
+      </div>
+      <div class="guard-pill">
+        <span class="guard-dot"></span>
+        <span>DFIVE GUARD ACTIVE</span>
+      </div>
+    </header>
+
+    <section class="bottom-dock">
+      <div class="tip-box" id="tipBox">Chào mừng bạn đến với Dual Fate Roleplay — Chúc bạn có những giờ phút nhập vai thật trọn vẹn!</div>
+      <div class="meta-row">
+        <span class="stage-label" id="stageLabel">Đang khởi tạo bản đồ & tài nguyên thành phố...</span>
+        <span class="pct-label" id="pctLabel">0%</span>
+      </div>
+      <div class="track">
+        <div class="fill" id="progressFill"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const fill = document.getElementById('progressFill');
+      const pctLabel = document.getElementById('pctLabel');
+      const stageLabel = document.getElementById('stageLabel');
+      const tipBox = document.getElementById('tipBox');
+
+      const TIPS = [
+        'Mẹo RP: Luôn tôn trọng vai diễn (IC) và không mang thông tin ngoài đời (OOC) vào thành phố.',
+        'Mẹo phím tắt: Nhấn F8 để mở DFive Console, hoặc thiết lập phím tắt trong Cài đặt GTA V.',
+        'Cộng đồng: Tham gia Discord Dual Fate để cập nhật sự kiện tuần và giải đua xe Underground Tuning.',
+        'Bảo mật: Hệ thống DFive Anti-Cheat đang bảo vệ thành phố 24/7 cho trải nghiệm công bằng nhất.'
+      ];
+      let tipIdx = 0;
+      setInterval(() => {
+        tipBox.classList.add('fading');
+        setTimeout(() => {
+          tipIdx = (tipIdx + 1) % TIPS.length;
+          tipBox.textContent = TIPS[tipIdx];
+          tipBox.classList.remove('fading');
+        }, 320);
+      }, 6000);
+
+      let currentPct = 0;
+      function setProgress(pct, label) {
+        const clamped = Math.max(currentPct, Math.min(100, Math.round(pct)));
+        currentPct = clamped;
+        fill.style.width = Math.max(4, clamped) + '%';
+        pctLabel.textContent = clamped + '%';
+        if (label) stageLabel.textContent = label;
+      }
+
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.eventName === 'loadProgress' && typeof d.loadFraction === 'number') {
+          setProgress(d.loadFraction * 100);
+        } else if (d.eventName === 'onDataFileEntry' && d.name) {
+          stageLabel.textContent = 'Đang nạp dữ liệu thành phố: ' + d.name;
+        } else if (d.eventName === 'initFunctionInvoking' && d.name) {
+          stageLabel.textContent = 'Đang khởi chạy hệ thống: ' + d.name;
+        } else if (d.eventName === 'startInitFunctionOrder') {
+          stageLabel.textContent = 'Đang chuẩn bị vào thành phố Los Santos...';
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
