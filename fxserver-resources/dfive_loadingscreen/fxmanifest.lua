@@ -12,5 +12,6 @@ loadscreen_cursor 'yes'
 files {
     'html/index.html',
     'html/bg.jpg',
-    'html/logo.png'
+    'html/logo.png',
+    'html/audio/*'
 }

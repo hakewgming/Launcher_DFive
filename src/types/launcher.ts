@@ -15,6 +15,24 @@ export interface LauncherSettings {
   windowMode?: WindowDisplayMode;
   bgmVolume?: number;
   bgmMuted?: boolean;
+  skipIntro?: boolean;
+  minimizeToTrayOnPlay?: boolean;
+}
+
+export interface MaintenanceBanner {
+  active: boolean;
+  level: "info" | "warning" | "danger";
+  titleVi: string;
+  titleEn: string;
+  messageVi: string;
+  messageEn: string;
+}
+
+export interface DynamicNewsPayload {
+  version?: number;
+  updatedAt?: string;
+  maintenanceBanner?: MaintenanceBanner | null;
+  items?: HeroFeedItem[];
 }
 
 /** Private Admin FXServer & DFive Admin settings (only inside DFive FXServer Manager app) */

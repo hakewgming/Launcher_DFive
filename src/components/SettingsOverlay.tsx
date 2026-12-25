@@ -342,6 +342,70 @@ export function SettingsOverlay({
                   </div>
                 </div>
 
+                <div className="settings-v2-card dfive-theme-row-card">
+                  <div className="dfive-theme-row">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        <span>
+                          {isVi ? "Bỏ qua video Intro khi mở Launcher" : "Skip Intro Video on Startup"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Vào thẳng màn hình chính nhanh hơn (vẫn có thể nhấn Esc để bỏ qua bất cứ lúc nào)."
+                          : "Jump straight to the launcher home screen (Esc always skips)."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(draft.skipIntro)}
+                      className={`dfive-theme-switch ${draft.skipIntro ? "is-dark" : "is-light"}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          skipIntro: !prev.skipIntro,
+                        }))
+                      }
+                    >
+                      <span className="dfive-switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="settings-v2-card dfive-theme-row-card">
+                  <div className="dfive-theme-row">
+                    <div>
+                      <div className="settings-v2-card-title">
+                        <span>
+                          {isVi
+                            ? "Thu nhỏ xuống khay hệ thống khi vào game"
+                            : "Minimize to System Tray on Play"}
+                        </span>
+                      </div>
+                      <p className="settings-v2-card-desc">
+                        {isVi
+                          ? "Tự ẩn Launcher xuống khay đồng hồ khi GTA V mở để tiết kiệm RAM & GPU."
+                          : "Automatically hide Launcher to system tray while playing to save RAM & GPU."}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.minimizeToTrayOnPlay !== false}
+                      className={`dfive-theme-switch ${draft.minimizeToTrayOnPlay !== false ? "is-dark" : "is-light"}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          minimizeToTrayOnPlay: prev.minimizeToTrayOnPlay === false,
+                        }))
+                      }
+                    >
+                      <span className="dfive-switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
                 <div className="settings-v2-card">
                   <div className="settings-v2-card-head">
                     <div>

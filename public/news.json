@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-25T09:00:00Z",
+  "maintenanceBanner": {
+    "active": false,
+    "level": "info",
+    "titleVi": "Thông báo hệ thống Dual Fate Roleplay",
+    "titleEn": "Dual Fate Roleplay System Notice",
+    "messageVi": "Máy chủ đang hoạt động ổn định. Chúc bạn có trải nghiệm nhập vai mượt mà!",
+    "messageEn": "All servers are operating normally. Have a great roleplay session!"
+  },
+  "items": [
+    {
+      "id": "main-server",
+      "category": "server",
+      "badgeVi": "SERVER CHÍNH",
+      "badgeEn": "MAIN SERVER",
+      "titleVi": "Dual Fate Roleplay • Season 2",
+      "titleEn": "Dual Fate Roleplay • Season 2",
+      "subtitleVi": "DFive • Los Santos • Direct Connect",
+      "subtitleEn": "DFive • Los Santos • Direct Connect",
+      "descriptionVi": "Trải nghiệm thành phố nhập vai thế hệ mới trên nền tảng DFive độc quyền. Tối ưu FPS mượt mà, đồng bộ tự động và kết nối thẳng chỉ với một cú nhấp.",
+      "descriptionEn": "Experience next-gen roleplay built on the exclusive DFive platform. Smooth FPS optimization, automatic updates, and one-click direct connect.",
+      "date": "LIVE",
+      "artwork": "/artworks/hero-main.jpg",
+      "highlightsVi": [
+        "Kết nối trực tiếp ổn định, không cần tìm qua danh sách server công cộng",
+        "Hệ thống kinh tế, nghề nghiệp và băng đảng cân bằng cho Season 2",
+        "Đồng bộ tài nguyên & tự động cập nhật client ngay trên DFive Launcher"
+      ],
+      "highlightsEn": [
+        "Direct connect to the main server without public browser clutter",
+        "Rebalanced economy, jobs, and faction systems for Season 2",
+        "Automatic client synchronization directly inside DFive Launcher"
+      ]
+    },
+    {
+      "id": "patch-2-4",
+      "category": "update",
+      "badgeVi": "BẢN CẬP NHẬT MỚI",
+      "badgeEn": "NEW UPDATE",
+      "titleVi": "Underground Tuning v2.4",
+      "titleEn": "Underground Tuning v2.4",
+      "subtitleVi": "Nâng cấp gara độ xe, đua đường phố & tối ưu hóa FPS",
+      "subtitleEn": "Custom tuning garage, street racing & FPS optimization",
+      "descriptionVi": "Bổ sung hơn 35 mẫu xe độ đêm Los Santos, hệ thống Nitro & ECU mới, đồng thời cải thiện 25% tốc độ tải map và giảm giật khung hình trong khu trung tâm.",
+      "descriptionEn": "Adds 35+ midnight Los Santos tuners, new Nitro & ECU tuning, and 25% faster map streaming with smoother downtown framerates.",
+      "date": "25/12/2026",
+      "version": "v2.4.0",
+      "artwork": "/artworks/patch-tuning.jpg",
+      "highlightsVi": [
+        "35+ dòng xe thể thao & độ ngoại thất độc quyền tại Los Santos Customs",
+        "DFive Guard thế hệ mới bảo vệ phiên chơi & chống mod menu toàn diện",
+        "Tối ưu hóa bộ nhớ texture & giảm tải CPU cho máy cấu hình tầm trung"
+      ],
+      "highlightsEn": [
+        "35+ exclusive midnight tuners and bodykits at Los Santos Customs",
+        "Next-gen DFive Guard session protection & anti-cheat hardening",
+        "Texture memory optimization and reduced CPU usage for mid-range PCs"
+      ]
+    },
+    {
+      "id": "event-midnight",
+      "category": "event",
+      "badgeVi": "SỰ KIỆN CỘNG ĐỒNG",
+      "badgeEn": "COMMUNITY EVENT",
+      "titleVi": "Giải Đua Đêm Los Santos",
+      "titleEn": "Los Santos Midnight GP",
+      "subtitleVi": "Cuối tuần • Tổng giải thưởng 50.000.000$ In-Game",
+      "subtitleEn": "Weekend Special • $50,000,000 In-Game Prize Pool",
+      "descriptionVi": "Tụ hội những tay lái tốc độ nhất thành phố trên cung đường đèo Vinewood & cảng đêm. Đăng ký trực tiếp tại Discord cộng đồng Dual Fate Roleplay.",
+      "descriptionEn": "Gather the fastest street racers across Vinewood Hills and the Midnight Docks. Register directly in the official Dual Fate Discord.",
+      "date": "CUỐI TUẦN",
+      "artwork": "/artworks/event-race.jpg",
+      "highlightsVi": [
+        "Chế độ đấu loại trực tiếp 32 tay đua & siêu xe độc quyền cho nhà vô địch",
+        "Phát sóng trực tiếp trên kênh Discord & nhận quà điểm danh cho khán giả",
+        "Khung giờ thi đấu: 20:00 Thứ Bảy & Chủ Nhật hằng tuần"
+      ],
+      "highlightsEn": [
+        "32-driver knockout bracket with an exclusive hypercar for the champion",
+        "Live Discord stream with attendance drops for spectators",
+        "Race schedule: 20:00 ICT every Saturday & Sunday"
+      ]
+    }
+  ]
+}

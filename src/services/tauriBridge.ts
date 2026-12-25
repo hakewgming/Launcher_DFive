@@ -529,6 +529,45 @@ export async function windowMinimize(): Promise<void> {
   await getCurrentWindow().minimize();
 }
 
+export async function minimizeToTray(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke<void>("minimize_to_tray");
+}
+
+export async function getGameRunningStatus(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<boolean>("get_game_running_status");
+}
+
+export async function fetchDynamicNews(): Promise<import("@/types/launcher").DynamicNewsPayload | null> {
+  const ts = Date.now();
+  const sources = [
+    `https://auth.aststudio.online/api/public/news?t=${ts}`,
+    `https://raw.githubusercontent.com/hakewgming/Launcher_DFive/main/public/news.json?t=${ts}`,
+  ];
+  for (const url of sources) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(url, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = (await res.json()) as import("@/types/launcher").DynamicNewsPayload;
+      if (data && (Array.isArray(data.items) || data.maintenanceBanner)) {
+        return data;
+      }
+    } catch {
+      // Try next source
+    }
+  }
+  return null;
+}
+
 export async function windowClose(): Promise<void> {
   if (!isTauriRuntime()) return;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

@@ -4778,3 +4778,173 @@ body,
     padding: 28px 30px;
   }
 }
+
+/* ===== Skip Intro Button, Dynamic Maintenance Banner, In-Game Mode & Profile Mini-Card ===== */
+.boot-seq-skip-btn {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 40;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 16, 24, 0.72);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+}
+
+.boot-seq-skip-btn:hover {
+  background: rgba(255, 122, 0, 0.22);
+  border-color: rgba(255, 122, 0, 0.7);
+  transform: translateY(-1px);
+}
+
+.dfive-dynamic-banner {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 560px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(12, 16, 24, 0.78);
+  border: 1px solid rgba(255, 122, 0, 0.4);
+  backdrop-filter: blur(14px);
+  color: #f8fafc;
+}
+
+.dfive-dynamic-banner.level-warning {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.dfive-dynamic-banner.level-danger {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(36, 12, 16, 0.82);
+}
+
+.dfive-dynamic-banner-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: #ff7a00;
+  box-shadow: 0 0 10px rgba(255, 122, 0, 0.75);
+  flex-shrink: 0;
+}
+
+.dfive-dynamic-banner.level-warning .dfive-dynamic-banner-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.75);
+}
+
+.dfive-dynamic-banner.level-danger .dfive-dynamic-banner-dot {
+  background: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+}
+
+.dfive-dynamic-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dfive-dynamic-banner-body strong {
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.dfive-dynamic-banner-body span {
+  color: #cbd5e1;
+}
+
+.riot-cta-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.riot-play-btn.state-in-game {
+  background: rgba(16, 26, 22, 0.88);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #dcfce7;
+  box-shadow: 0 8px 28px rgba(16, 185, 129, 0.18);
+  cursor: default;
+}
+
+.riot-icon-disc.in-game {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.riot-ingame-pulse {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.9);
+  animation: dfivePulseDot 1.8s ease-in-out infinite;
+}
+
+@keyframes dfivePulseDot {
+  0%, 100% { transform: scale(0.92); opacity: 0.85; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+
+.riot-stop-game-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 54px;
+  padding: 0 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(24, 12, 16, 0.78);
+  color: #fca5a5;
+  font-size: 14px;
+  font-weight: 700;
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.18s ease;
+}
+
+.riot-stop-game-btn:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: rgba(239, 68, 68, 0.85);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.riot-account-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 122, 0, 0.14);
+  border: 1px solid rgba(255, 122, 0, 0.28);
+  color: #fdba74;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.riot-account-live-pill.in-game {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #86efac;
+}
+
+.riot-account-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}

@@ -145,6 +145,50 @@
       box-shadow: 0 0 16px rgba(255, 122, 0, 0.72);
       transition: width 0.25s ease;
     }
+    .music-pill {
+      position: fixed;
+      right: 36px;
+      bottom: 34px;
+      z-index: 4;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(12, 16, 24, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      color: #f8fafc;
+      font-size: 12px;
+    }
+    .music-pill.visible { display: inline-flex; }
+    .music-toggle {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 122, 0, 0.45);
+      background: rgba(255, 122, 0, 0.18);
+      color: #ff9e44;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .music-toggle:hover { background: rgba(255, 122, 0, 0.32); }
+    .music-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .music-title { font-weight: 700; color: #ffffff; font-size: 12px; }
+    .music-hint { color: #94a3b8; font-size: 10.5px; }
+    .music-vol {
+      width: 72px;
+      accent-color: #ff7a00;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -178,6 +222,17 @@
         <div class="fill" id="progressFill"></div>
       </div>
     </section>
+  </div>
+
+  <!-- Optional Ambient Music Player (auto-shows when html/audio/theme.mp3 is present) -->
+  <audio id="bgMusic" src="audio/theme.mp3" loop preload="auto"></audio>
+  <div class="music-pill" id="musicPill">
+    <button type="button" class="music-toggle" id="musicToggle" title="Bật/Tắt nhạc (Space)">▶</button>
+    <div class="music-meta">
+      <span class="music-title">Dual Fate — Nightfall Theme</span>
+      <span class="music-hint">Nhấn Space để tắt/mở</span>
+    </div>
+    <input type="range" class="music-vol" id="musicVol" min="0" max="100" value="35" aria-label="Âm lượng nhạc nền" />
   </div>
 
   <script>
@@ -223,6 +278,74 @@
           stageLabel.textContent = 'Đang khởi chạy hệ thống: ' + d.name;
         } else if (d.eventName === 'startInitFunctionOrder') {
           stageLabel.textContent = 'Đang chuẩn bị vào thành phố Los Santos...';
+        }
+      });
+
+      // Ambient Loading Music Controller (gracefully hidden if audio/theme.mp3 is absent)
+      const audio = document.getElementById('bgMusic');
+      const pill = document.getElementById('musicPill');
+      const toggleBtn = document.getElementById('musicToggle');
+      const volSlider = document.getElementById('musicVol');
+
+      let savedVol = 35;
+      let savedMuted = false;
+      try {
+        const v = Number(localStorage.getItem('dfive_load_vol'));
+        if (!Number.isNaN(v) && v >= 0 && v <= 100) savedVol = v;
+        savedMuted = localStorage.getItem('dfive_load_muted') === '1';
+      } catch (_) {}
+
+      volSlider.value = String(savedVol);
+      audio.volume = savedMuted ? 0 : savedVol / 100;
+
+      function syncToggleIcon() {
+        toggleBtn.textContent = (!audio.paused && audio.volume > 0 && !savedMuted) ? '❚❚' : '▶';
+      }
+
+      function toggleMusic() {
+        savedMuted = !savedMuted;
+        try { localStorage.setItem('dfive_load_muted', savedMuted ? '1' : '0'); } catch (_) {}
+        if (savedMuted) {
+          audio.pause();
+        } else {
+          audio.volume = Number(volSlider.value) / 100;
+          audio.play().catch(() => {});
+        }
+        syncToggleIcon();
+      }
+
+      audio.addEventListener('canplay', () => {
+        pill.classList.add('visible');
+        if (!savedMuted) {
+          audio.play().then(syncToggleIcon).catch(syncToggleIcon);
+        } else {
+          syncToggleIcon();
+        }
+      }, { once: true });
+
+      audio.addEventListener('error', () => {
+        pill.classList.remove('visible');
+      });
+
+      toggleBtn.addEventListener('click', toggleMusic);
+      volSlider.addEventListener('input', () => {
+        const val = Number(volSlider.value);
+        savedMuted = val === 0;
+        audio.volume = val / 100;
+        try {
+          localStorage.setItem('dfive_load_vol', String(val));
+          localStorage.setItem('dfive_load_muted', savedMuted ? '1' : '0');
+        } catch (_) {}
+        if (!savedMuted && audio.paused) {
+          audio.play().catch(() => {});
+        }
+        syncToggleIcon();
+      });
+
+      window.addEventListener('keydown', (ev) => {
+        if (ev.code === 'Space' && pill.classList.contains('visible')) {
+          ev.preventDefault();
+          toggleMusic();
         }
       });
     })();

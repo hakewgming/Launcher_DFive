@@ -3,6 +3,8 @@ const AUTH_TOKEN_KEY = "dfive_auth_token_v1";
 export interface AuthUserInfo {
   id: number;
   username: string;
+  displayName?: string;
+  role?: string;
   email: string;
   isBanned: boolean;
   banReason: string;

@@ -8,6 +8,8 @@ interface BootSequenceProps {
   realProgress: number;
   /** True once all actual startup tasks (workspace, settings, JWT auth check) have finished */
   bootTasksDone: boolean;
+  /** Skip intro videos immediately when enabled in Settings */
+  skipIntro?: boolean;
   /** Called after Stage 4 fade-out completes so parent can unmount BootSequence */
   onFinished: () => void;
 }
@@ -42,9 +44,10 @@ async function safePlayVideo(video: HTMLVideoElement): Promise<void> {
 export function BootSequence({
   realProgress,
   bootTasksDone,
+  skipIntro = false,
   onFinished,
 }: BootSequenceProps) {
-  const [stage, setStage] = useState<BootStage>("video1");
+  const [stage, setStage] = useState<BootStage>(skipIntro ? "loading" : "video1");
   const [video1Ready, setVideo1Ready] = useState(false);
   const [displayPct, setDisplayPct] = useState(0);
 
@@ -66,6 +69,36 @@ export function BootSequence({
     const img = new Image();
     img.src = "/splash/loading-bg.jpg";
   }, []);
+
+  const skipAllIntro = useCallback(() => {
+    try {
+      video1Ref.current?.pause();
+      video2Ref.current?.pause();
+    } catch {
+      // ignore pause errors
+    }
+    setStage((prev) => (prev === "video1" || prev === "video2" ? "loading" : prev));
+  }, []);
+
+  // Automatically jump past intro if settings load with skipIntro enabled
+  useEffect(() => {
+    if (skipIntro) {
+      skipAllIntro();
+    }
+  }, [skipIntro, skipAllIntro]);
+
+  // Allow Esc / Space to skip intro videos cleanly
+  useEffect(() => {
+    if (stage !== "video1" && stage !== "video2") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        skipAllIntro();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stage, skipAllIntro]);
 
   const advanceToVideo2 = useCallback(() => {
     setStage((prev) => (prev === "video1" ? "video2" : prev));
@@ -234,6 +267,14 @@ export function BootSequence({
             onEnded={advanceToLoading}
             onError={advanceToLoading}
           />
+          <button
+            type="button"
+            className="boot-seq-skip-btn"
+            onClick={skipAllIntro}
+            title="Bỏ qua video giới thiệu (Esc)"
+          >
+            Bỏ qua Intro (Esc)
+          </button>
         </div>
       )}
 

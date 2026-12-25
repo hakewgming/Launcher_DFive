@@ -231,6 +231,23 @@ fn read_latest_cfx_log_tail(client_dir: &Path, max_lines: usize) -> Option<Strin
 }
 
 #[tauri::command]
+pub fn get_game_running_status() -> bool {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    for p in sys.processes().values() {
+        let name = p.name().to_string_lossy().to_lowercase();
+        if name == "fivem.exe"
+            || name == "dfive.exe"
+            || name.contains("gameprocess")
+            || name.contains("gtaprocess")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
 pub fn kill_stuck_client(client_path: String) -> Result<String, String> {
     let client_dir = PathBuf::from(&client_path);
     let mut sys = sysinfo::System::new();

@@ -26,12 +26,15 @@ import {
   clearClientCache,
   DEFAULT_SETTINGS,
   detectGtaPath,
+  fetchDynamicNews,
   fetchServerStatus,
+  getGameRunningStatus,
   installAppSelfUpdate,
   killStuckClient,
   launchGame,
   listenAntiCheatViolations,
   loadSettings,
+  minimizeToTray,
   runAntiCheatScan,
   runAutoUpdate,
   saveSettings,
@@ -42,7 +45,9 @@ import {
   windowStartDragging,
 } from "@/services/tauriBridge";
 import type {
+  HeroFeedItem,
   LauncherSettings,
+  MaintenanceBanner,
   NavTab,
   NotificationItem,
   ServerStatus,
@@ -100,6 +105,12 @@ export default function App() {
   );
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isLaunching, setIsLaunching] = useState(false);
+  const [isGameRunning, setIsGameRunning] = useState(false);
+  const [dynamicFeedItems, setDynamicFeedItems] = useState<HeroFeedItem[] | null>(
+    null
+  );
+  const [maintenanceBanner, setMaintenanceBanner] =
+    useState<MaintenanceBanner | null>(null);
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [isVerifyingFiles, setIsVerifyingFiles] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -110,6 +121,57 @@ export default function App() {
 
   const t = getTranslations(settings.language);
   const adminCmsBaseUrl = useMemo(() => resolveAuthApiBaseUrl(cms), [cms]);
+  const effectiveFeedItems = useMemo(
+    () =>
+      dynamicFeedItems && dynamicFeedItems.length > 0
+        ? dynamicFeedItems
+        : cms.feedItems,
+    [dynamicFeedItems, cms.feedItems]
+  );
+
+  // Fetch dynamic news & maintenance banner without rebuilding Launcher
+  useEffect(() => {
+    if (!bootReady) return;
+    let active = true;
+    void fetchDynamicNews().then((payload) => {
+      if (!active || !payload) return;
+      if (payload.items && payload.items.length > 0) {
+        setDynamicFeedItems(payload.items);
+      }
+      if (payload.maintenanceBanner) {
+        setMaintenanceBanner(payload.maintenanceBanner);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bootReady]);
+
+  // Poll game process state every 5s so Launcher reflects "In Game" and restores BGM cleanly after exit
+  useEffect(() => {
+    if (!bootReady) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const running = await getGameRunningStatus();
+        if (!active) return;
+        setIsGameRunning((prev) => {
+          if (prev && !running) {
+            launcherAudio.setBgmAllowed(true);
+          }
+          return running;
+        });
+      } catch {
+        // ignore in web preview
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [bootReady]);
 
   // Auto-validate saved 30-day session token against VPS DFive FXServer Manager
   useEffect(() => {
@@ -694,10 +756,15 @@ export default function App() {
       });
       showToast(result);
       setStuckClientMsg(null);
-      // HoYoPlay / Riot Client handoff: silence launcher BGM & minimize launcher as DFive Client takes focus
+      setIsGameRunning(true);
+      // HoYoPlay / Riot Client handoff: silence launcher BGM & hide to System Tray (or minimize) as DFive Client takes focus
       launcherAudio.setBgmAllowed(false);
       window.setTimeout(() => {
-        void windowMinimize();
+        if (settings.minimizeToTrayOnPlay !== false) {
+          void minimizeToTray();
+        } else {
+          void windowMinimize();
+        }
       }, 1200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -711,6 +778,17 @@ export default function App() {
       window.setTimeout(() => {
         setUpdateProgress({ stage: "idle", progress: 0, message: "" });
       }, 900);
+    }
+  };
+
+  const handleStopGame = async () => {
+    try {
+      const msg = await killStuckClient(settings.clientPath);
+      setIsGameRunning(false);
+      launcherAudio.setBgmAllowed(true);
+      showToast(msg || "Đã đóng tiến trình game.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -901,6 +979,9 @@ export default function App() {
             language={settings.language}
             notifications={notifications}
             username={authUser.username}
+            displayName={authUser.displayName}
+            role={authUser.role}
+            isGameRunning={isGameRunning}
             onOpenSettings={() => setActiveTab("settings")}
             onLogout={() => void handleLogout()}
             onToggleLanguage={() => void handleToggleLanguage()}
@@ -950,6 +1031,7 @@ export default function App() {
                 serverStatus={serverStatus}
                 updateProgress={updateProgress}
                 isLaunching={isLaunching}
+                isGameRunning={isGameRunning}
                 hasUpdateAvailable={Boolean(
                   pendingAppUpdate || pendingClientUpdate
                 )}
@@ -965,7 +1047,9 @@ export default function App() {
                     ? cms.maintenanceMessageVi
                     : cms.maintenanceMessageEn
                 }
+                maintenanceBanner={maintenanceBanner}
                 onPlay={() => void handlePlay()}
+                onStopGame={() => void handleStopGame()}
                 onUpdateNow={() => void handleApplyManualUpdate()}
                 onRetryServer={() => void handleRetryServer()}
               />
@@ -973,7 +1057,7 @@ export default function App() {
 
             <FeedStack
               language={settings.language}
-              items={cms.feedItems}
+              items={effectiveFeedItems}
               activeId={activeFeedItem.id}
               onSelect={(id) => {
                 setActiveFeedId(id);
@@ -985,7 +1069,7 @@ export default function App() {
       {activeTab === "updates" && (
         <UpdatesOverlay
           language={settings.language}
-          items={cms.feedItems}
+          items={effectiveFeedItems}
           onClose={() => setActiveTab("home")}
           onSelectPreview={(id) => {
             setActiveFeedId(id);
@@ -1073,6 +1157,7 @@ export default function App() {
         <BootSequence
           realProgress={effectiveBootProgress}
           bootTasksDone={bootTasksDone}
+          skipIntro={Boolean(settings.skipIntro)}
           onFinished={() => setBootOverlayVisible(false)}
         />
       )}

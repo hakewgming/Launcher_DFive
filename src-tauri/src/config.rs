@@ -24,6 +24,10 @@ pub struct LauncherSettings {
     pub bgm_volume: u8, // 0..=100 (default 35%)
     #[serde(default)]
     pub bgm_muted: bool,
+    #[serde(default)]
+    pub skip_intro: bool,
+    #[serde(default = "default_true")]
+    pub minimize_to_tray_on_play: bool,
 }
 
 fn default_launch_args() -> String {
@@ -62,6 +66,8 @@ impl Default for LauncherSettings {
             window_mode: default_window_mode(),
             bgm_volume: default_bgm_volume(),
             bgm_muted: false,
+            skip_intro: false,
+            minimize_to_tray_on_play: true,
         }
     }
 }

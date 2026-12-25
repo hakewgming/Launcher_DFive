@@ -16,6 +16,9 @@ interface TopBarProps {
   language: Language;
   notifications: NotificationItem[];
   username?: string;
+  displayName?: string;
+  role?: string;
+  isGameRunning?: boolean;
   onOpenSettings: () => void;
   onLogout?: () => void;
   onToggleLanguage: () => void;
@@ -26,6 +29,9 @@ export function TopBar({
   language,
   notifications,
   username,
+  displayName,
+  role,
+  isGameRunning = false,
   onOpenSettings,
   onLogout,
   onToggleLanguage,
@@ -37,7 +43,8 @@ export function TopBar({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
-  const initial = (username || "D").trim().charAt(0).toUpperCase();
+  const shownName = (displayName || username || "Player").trim();
+  const initial = shownName.charAt(0).toUpperCase();
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -106,8 +113,22 @@ export function TopBar({
           <div className="riot-account-head">
             <div className="riot-account-avatar-sm">{initial}</div>
             <div className="riot-account-meta">
-              <div className="riot-account-name">{username || "Player"}</div>
-              <div className="riot-account-tag">Dual Fate Account</div>
+              <div className="riot-account-name">{shownName}</div>
+              <div className="riot-account-tag">
+                @{username || "player"} · {(role || "Member").toUpperCase()}
+              </div>
+              <div className={`riot-account-live-pill ${isGameRunning ? "in-game" : ""}`}>
+                <span className="riot-account-live-dot" />
+                <span>
+                  {isGameRunning
+                    ? language === "vi"
+                      ? "Đang trong thành phố"
+                      : "In Dual Fate City"
+                    : language === "vi"
+                      ? "Tài khoản đã xác thực"
+                      : "Verified DFive Account"}
+                </span>
+              </div>
             </div>
           </div>
 
