@@ -989,6 +989,7 @@ server_exports {
 
 const DFIVE_BRIDGE_SERVER_LUA: &str = r#"local allowedIps = {}
 local playerAccounts = {}
+local lastVerifiedByIp = {}
 local requireLauncherAuth = true
 
 local function getToken()
@@ -1101,8 +1102,9 @@ local function getPlayerAccount(src)
 
     -- Late lookup by IP in case a resource queries before playerConnecting finished storing
     local endpoint = normalizeIp(GetPlayerEndpoint(src))
+    local now = os.time()
     local ticket = endpoint ~= '' and allowedIps[endpoint] or nil
-    if ticket and ticket.expires and os.time() <= ticket.expires then
+    if ticket and ticket.expires and now <= ticket.expires then
         local lic = buildDFiveLicense(ticket.account_id, ticket.username)
         if lic then
             rec = {
@@ -1113,13 +1115,32 @@ local function getPlayerAccount(src)
                 is_dev_fallback = false
             }
             playerAccounts[key] = rec
+            lastVerifiedByIp[endpoint] = {
+                account_id = ticket.account_id,
+                username = ticket.username,
+                license = lic,
+                expires = now + 43200
+            }
             return rec
         end
     end
 
-    if isDevMode() then
+    local cached = endpoint ~= '' and lastVerifiedByIp[endpoint] or nil
+    if cached and cached.expires and now <= cached.expires and cached.license then
+        rec = {
+            account_id = cached.account_id,
+            username = cached.username,
+            license = cached.license,
+            endpoint = endpoint,
+            is_dev_fallback = false
+        }
+        playerAccounts[key] = rec
+        return rec
+    end
+
+    if isDevMode() or (not requireLauncherAuth) or GetConvarInt('sv_lan', 0) == 1 then
         local fallbackLic = resolveDevFallbackLicense(src)
-        print(string.format('^3[DFive Auth][DEV] Fallback license for src=%s (%s): %s^0', key, tostring(GetPlayerName(src) or 'unknown'), fallbackLic))
+        print(string.format('^3[DFive Auth] Fallback license for src=%s (%s): %s^0', key, tostring(GetPlayerName(src) or 'unknown'), fallbackLic))
         rec = {
             account_id = 0,
             username = tostring(GetPlayerName(src) or 'dev'),
@@ -1153,25 +1174,44 @@ AddEventHandler('playerConnecting', function(playerName, _setKickReason, deferra
     local ticket = endpoint ~= '' and allowedIps[endpoint] or nil
     local now = os.time()
     local hasValidTicket = ticket and ticket.expires and now <= ticket.expires
+    local cached = endpoint ~= '' and lastVerifiedByIp[endpoint] or nil
+    local hasCachedSession = cached and cached.expires and now <= cached.expires and cached.license
+
+    -- Bind synchronously BEFORE any Wait() so qb-core playerConnecting never reads nil!
+    if hasValidTicket then
+        local lic = buildDFiveLicense(ticket.account_id, ticket.username)
+        if lic then
+            playerAccounts[key] = {
+                account_id = ticket.account_id,
+                username = ticket.username,
+                license = lic,
+                endpoint = endpoint,
+                is_dev_fallback = false
+            }
+            lastVerifiedByIp[endpoint] = {
+                account_id = ticket.account_id,
+                username = ticket.username,
+                license = lic,
+                expires = now + 43200
+            }
+        end
+    elseif hasCachedSession then
+        playerAccounts[key] = {
+            account_id = cached.account_id,
+            username = cached.username,
+            license = cached.license,
+            endpoint = endpoint,
+            is_dev_fallback = false
+        }
+    end
 
     if not requireLauncherAuth then
-        if hasValidTicket then
-            local lic = buildDFiveLicense(ticket.account_id, ticket.username)
-            if lic then
-                playerAccounts[key] = {
-                    account_id = ticket.account_id,
-                    username = ticket.username,
-                    license = lic,
-                    endpoint = endpoint,
-                    is_dev_fallback = false
-                }
-            end
-        elseif isDevMode() then
+        if not playerAccounts[key] then
             local fallbackLic = resolveDevFallbackLicense(src)
-            print(string.format('^3[DFive Auth][DEV] No ticket for %s (%s), using dev license %s^0', tostring(playerName), endpoint, fallbackLic))
+            print(string.format('^3[DFive Auth] No ticket (auth optional) for %s (%s), using license %s^0', tostring(playerName), endpoint, fallbackLic))
             playerAccounts[key] = {
                 account_id = 0,
-                username = tostring(playerName or 'dev'),
+                username = tostring(playerName or 'player'),
                 license = fallbackLic,
                 endpoint = endpoint,
                 is_dev_fallback = true
@@ -1184,21 +1224,9 @@ AddEventHandler('playerConnecting', function(playerName, _setKickReason, deferra
     Wait(50)
     deferrals.update('Đang xác thực phiên đăng nhập DFive Launcher...')
 
-    if hasValidTicket then
-        local lic = buildDFiveLicense(ticket.account_id, ticket.username)
-        if not lic then
-            print(string.format('^1[DFive Auth] Tu choi ^7%s ^1(%s): ve thieu dfive_account_id hop le!^0', tostring(playerName), endpoint))
-            deferrals.done('⛔ Phiên đăng nhập DFive thiếu mã tài khoản hợp lệ. Vui lòng đăng nhập lại trên DFive Launcher!')
-            return
-        end
-        playerAccounts[key] = {
-            account_id = ticket.account_id,
-            username = ticket.username,
-            license = lic,
-            endpoint = endpoint,
-            is_dev_fallback = false
-        }
-        print(string.format('^2[DFive Auth] Cho phep ^7%s ^2(%s - TK: %s - %s) vao server tu DFive Launcher!^0', tostring(playerName), endpoint, tostring(ticket.username), lic))
+    if playerAccounts[key] and playerAccounts[key].license then
+        local rec = playerAccounts[key]
+        print(string.format('^2[DFive Auth] Cho phep ^7%s ^2(%s - TK: %s - %s) vao server tu DFive Launcher!^0', tostring(playerName), endpoint, tostring(rec.username), rec.license))
         deferrals.done()
     elseif isDevMode() then
         local fallbackLic = resolveDevFallbackLicense(src)
@@ -1324,6 +1352,95 @@ SetHttpHandler(function(req, res)
 end)
 "#;
 
+fn find_named_dir_recursive(root: &Path, target_name: &str, max_depth: usize) -> Option<PathBuf> {
+    if max_depth == 0 {
+        return None;
+    }
+    let entries = fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(target_name)
+            {
+                return Some(path);
+            }
+            if let Some(found) = find_named_dir_recursive(&path, target_name, max_depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn ensure_qbcore_dfive_license_patch(base_dir: &Path) {
+    let resources_dir = base_dir.join("resources");
+    let Some(qb_dir) = find_named_dir_recursive(&resources_dir, "qb-core", 5) else {
+        return;
+    };
+
+    // 1. Patch qb-core/server/functions.lua so QBCore.Functions.GetIdentifier falls back to dfive_bridge
+    let func_path = qb_dir.join("server").join("functions.lua");
+    if let Ok(raw) = fs::read_to_string(&func_path) {
+        if !raw.contains("exports['dfive_bridge']:GetPlayerLicense") {
+            if let Some(start) = raw.find("function QBCore.Functions.GetIdentifier(") {
+                if let Some(rel_end) = raw[start..].find("\nend") {
+                    let end = start + rel_end + "\nend".len();
+                    let replacement = r#"function QBCore.Functions.GetIdentifier(source, idtype)
+    if GetConvarInt('sv_fxdkMode', 0) == 1 then return 'license:fxdk' end
+    local targetType = idtype or 'license'
+    local identifiers = GetPlayerIdentifiers(source)
+    for _, identifier in pairs(identifiers) do
+        if string.find(identifier, targetType) then
+            return identifier
+        end
+    end
+    if targetType == 'license' or targetType == 'license2' then
+        if GetResourceState('dfive_bridge') == 'started' then
+            local ok, dfiveLic = pcall(function()
+                return exports['dfive_bridge']:GetPlayerLicense(source)
+            end)
+            if ok and type(dfiveLic) == 'string' and dfiveLic ~= '' then
+                return dfiveLic
+            end
+        end
+    end
+    return nil
+end"#;
+                    let mut patched = String::with_capacity(raw.len() + 512);
+                    patched.push_str(&raw[..start]);
+                    patched.push_str(replacement);
+                    patched.push_str(&raw[end..]);
+                    let _ = fs::write(func_path.with_extension("lua.bak"), &raw);
+                    let _ = fs::write(&func_path, patched);
+                }
+            }
+        }
+    }
+
+    // 2. Patch direct GetPlayerIdentifierByType(src, 'license') calls in qb-core/server/events.lua & player.lua
+    for rel in ["events.lua", "player.lua"] {
+        let p = qb_dir.join("server").join(rel);
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if raw.contains("GetPlayerIdentifierByType(") {
+                let updated = raw
+                    .replace("GetPlayerIdentifierByType(src, 'license')", "QBCore.Functions.GetIdentifier(src, 'license')")
+                    .replace("GetPlayerIdentifierByType(src, \"license\")", "QBCore.Functions.GetIdentifier(src, 'license')")
+                    .replace("GetPlayerIdentifierByType(source, 'license')", "QBCore.Functions.GetIdentifier(source, 'license')")
+                    .replace("GetPlayerIdentifierByType(source, \"license\")", "QBCore.Functions.GetIdentifier(source, 'license')")
+                    .replace("GetPlayerIdentifierByType(src, 'license2')", "QBCore.Functions.GetIdentifier(src, 'license2')")
+                    .replace("GetPlayerIdentifierByType(source, 'license2')", "QBCore.Functions.GetIdentifier(source, 'license2')");
+                if updated != raw {
+                    let _ = fs::write(p.with_extension("lua.bak"), &raw);
+                    let _ = fs::write(&p, updated);
+                }
+            }
+        }
+    }
+}
+
 fn ensure_dfive_bridge_resource(base_dir: &Path) -> Result<(), String> {
     let bridge_dir = base_dir.join("resources").join("[dfive]").join("dfive_bridge");
     fs::create_dir_all(&bridge_dir)
@@ -1332,6 +1449,7 @@ fn ensure_dfive_bridge_resource(base_dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("Không thể ghi dfive_bridge/fxmanifest.lua: {e}"))?;
     fs::write(bridge_dir.join("server.lua"), DFIVE_BRIDGE_SERVER_LUA)
         .map_err(|e| format!("Không thể ghi dfive_bridge/server.lua: {e}"))?;
+    ensure_qbcore_dfive_license_patch(base_dir);
     Ok(())
 }
 
