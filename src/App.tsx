@@ -348,18 +348,47 @@ export default function App() {
     };
   }, [adminCmsBaseUrl]);
 
-  // Poll real main server status every 10 seconds
+  // Poll real main server status every 10 seconds + immediately when restored from System Tray or after exiting game
   useEffect(() => {
     if (!bootReady) return;
     const host = cms.serverHost || LAUNCHER_CONFIG.mainServer.host;
     const port = cms.serverPort || LAUNCHER_CONFIG.mainServer.port;
+    let consecutiveFailures = 0;
+
     const refresh = () => {
-      void fetchServerStatus(host, port).then(setServerStatus);
+      void fetchServerStatus(host, port).then((next) => {
+        if (next.online) {
+          consecutiveFailures = 0;
+          setServerStatus(next);
+        } else {
+          consecutiveFailures += 1;
+          setServerStatus((prev) => {
+            // Avoid flashing Offline on a single transient network blip when restoring from tray/exiting GTA V
+            if (prev.online && consecutiveFailures < 2) {
+              return prev;
+            }
+            return next;
+          });
+        }
+      });
     };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+
     refresh();
     const timer = window.setInterval(refresh, 10000);
-    return () => window.clearInterval(timer);
-  }, [bootReady, cms.serverHost, cms.serverPort]);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+    };
+  }, [bootReady, cms.serverHost, cms.serverPort, isGameRunning]);
 
   const buildDiscordPayload = useCallback(
     (overrideDetails?: string, overrideState?: string) => {
