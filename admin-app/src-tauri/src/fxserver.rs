@@ -451,18 +451,24 @@ impl FxServerState {
                 .map(|t| t.clone())
                 .unwrap_or_default();
             if !token.is_empty() {
-                let url = format!("http://127.0.0.1:{port}/dfive_bridge/kick-all");
-                let reason = "Máy chủ Dual Fate Roleplay đang tắt hoặc khởi động lại. Vui lòng kết nối lại sau giây lát!";
-                if let Ok(client) = reqwest::blocking::Client::builder()
-                    .timeout(Duration::from_millis(1500))
-                    .no_proxy()
-                    .build()
+                let body = serde_json::json!({
+                    "reason": "Máy chủ Dual Fate Roleplay đang tắt hoặc khởi động lại. Vui lòng kết nối lại sau giây lát!"
+                })
+                .to_string();
+                let addr: std::net::SocketAddr = ([127, 0, 0, 1], port).into();
+                if let Ok(mut stream) =
+                    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(1200))
                 {
-                    let _ = client
-                        .post(&url)
-                        .header("x-dfive-token", &token)
-                        .json(&serde_json::json!({ "reason": reason }))
-                        .send();
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(1200)));
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
+                    let req = format!(
+                        "POST /dfive_bridge/kick-all HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nx-dfive-token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(req.as_bytes());
+                    let _ = stream.flush();
+                    let mut buf = [0u8; 256];
+                    let _ = std::io::Read::read(&mut stream, &mut buf);
                     // Give FXServer 750ms to flush UDP disconnect packets to all connected clients
                     std::thread::sleep(Duration::from_millis(750));
                 }
