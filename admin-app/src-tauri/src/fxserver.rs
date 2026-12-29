@@ -434,6 +434,41 @@ impl FxServerState {
     }
 
     pub fn stop_process(&self) -> String {
+        // 1. Gracefully kick all connected players via dfive_bridge BEFORE killing FXServer.exe
+        // so every DFive Client immediately receives a clean DropPlayer disconnect packet (<1s)
+        let is_running = self
+            .child
+            .lock()
+            .ok()
+            .and_then(|mut g| g.as_mut().map(|c| c.try_wait().ok().flatten().is_none()))
+            .unwrap_or(false);
+
+        if is_running {
+            let port = self.server_port.lock().map(|p| *p).unwrap_or(30120);
+            let token = self
+                .bridge_token
+                .lock()
+                .map(|t| t.clone())
+                .unwrap_or_default();
+            if !token.is_empty() {
+                let url = format!("http://127.0.0.1:{port}/dfive_bridge/kick-all");
+                let reason = "Máy chủ Dual Fate Roleplay đang tắt hoặc khởi động lại. Vui lòng kết nối lại sau giây lát!";
+                if let Ok(client) = reqwest::blocking::Client::builder()
+                    .timeout(Duration::from_millis(1500))
+                    .no_proxy()
+                    .build()
+                {
+                    let _ = client
+                        .post(&url)
+                        .header("x-dfive-token", &token)
+                        .json(&serde_json::json!({ "reason": reason }))
+                        .send();
+                    // Give FXServer 750ms to flush UDP disconnect packets to all connected clients
+                    std::thread::sleep(Duration::from_millis(750));
+                }
+            }
+        }
+
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut child) = guard.take() {
                 let _ = child.kill();
@@ -444,8 +479,8 @@ impl FxServerState {
                 if let Ok(mut map) = self.resource_states.lock() {
                     map.clear();
                 }
-                self.push_log("[DFive Admin] ⏹ Đã dừng FXServer.".to_string());
-                return "Đã dừng FXServer.".to_string();
+                self.push_log("[DFive Admin] ⏹ Đã ngắt kết nối người chơi & dừng FXServer.".to_string());
+                return "Đã ngắt kết nối người chơi & dừng FXServer.".to_string();
             }
         }
         "FXServer hiện không chạy.".to_string()
@@ -1321,6 +1356,24 @@ SetHttpHandler(function(req, res)
             end
             res.writeHead(200, { ['Content-Type'] = 'application/json' })
             res.send(json.encode({ ok = true }))
+        end)
+        return
+    end
+
+    if req.path == '/kick-all' and req.method == 'POST' then
+        req.setDataHandler(function(body)
+            local okParse, payload = pcall(json.decode, body or '{}')
+            local reason = (okParse and type(payload) == 'table' and type(payload.reason) == 'string' and payload.reason ~= '')
+                and payload.reason
+                or 'Máy chủ Dual Fate Roleplay đang tắt hoặc khởi động lại. Vui lòng kết nối lại sau giây lát!'
+            local kicked = 0
+            for _, pid in ipairs(GetPlayers()) do
+                DropPlayer(pid, reason)
+                kicked = kicked + 1
+            end
+            print(string.format('^3[DFive Admin] Da ngat ket noi %d nguoi choi truoc khi dung/khoi dong lai FXServer.^0', kicked))
+            res.writeHead(200, { ['Content-Type'] = 'application/json' })
+            res.send(json.encode({ ok = true, kicked = kicked }))
         end)
         return
     end
