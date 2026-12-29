@@ -97,7 +97,10 @@ export function isLoopbackUrl(url: string): boolean {
     lower.includes("://[::1]") ||
     lower.includes("://0.0.0.0") ||
     lower === "127.0.0.1" ||
-    lower === "localhost"
+    lower === "localhost" ||
+    lower === "0.0.0.0" ||
+    lower === "::1" ||
+    lower === "[::1]"
   );
 }
 
@@ -166,6 +169,9 @@ function normalizeCms(
       ? raw.notifications
       : DEFAULT_LAUNCHER_CMS.notifications,
   };
+  if (!merged.serverHost || isLoopbackUrl(merged.serverHost)) {
+    merged.serverHost = DEFAULT_LAUNCHER_CMS.serverHost;
+  }
   merged.iconLogoUrl = resolveCmsAssetUrl(
     merged.iconLogoUrl || "/brand/dfive-icon.png",
     adminBaseUrl
@@ -186,9 +192,14 @@ export function loadCachedLauncherCms(): LauncherCmsConfig {
     const raw = window.localStorage.getItem(CMS_CACHE_KEY);
     if (!raw) return DEFAULT_LAUNCHER_CMS;
     const parsed = JSON.parse(raw) as Partial<LauncherCmsConfig>;
+    const safeServerHost =
+      !parsed.serverHost || isLoopbackUrl(parsed.serverHost)
+        ? DEFAULT_LAUNCHER_CMS.serverHost
+        : parsed.serverHost;
     return {
       ...DEFAULT_LAUNCHER_CMS,
       ...parsed,
+      serverHost: safeServerHost,
       feedItems:
         Array.isArray(parsed.feedItems) && parsed.feedItems.length > 0
           ? parsed.feedItems
