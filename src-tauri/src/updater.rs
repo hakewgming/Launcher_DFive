@@ -361,6 +361,12 @@ pub async fn run_auto_update(
             }
 
             let _ = fs::remove_file(&dest);
+
+            // Clear stale CEF browser cache so updated citizen/ui.zip assets (bg.jpg, index.html) load immediately
+            let cef_browser_cache = target_root.join("data").join("cache").join("browser");
+            if cef_browser_cache.exists() {
+                let _ = fs::remove_dir_all(&cef_browser_cache);
+            }
         }
     }
 

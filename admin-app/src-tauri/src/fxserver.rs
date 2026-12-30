@@ -1331,14 +1331,27 @@ SetHttpHandler(function(req, res)
             local okParse, payload = pcall(json.decode, body or '{}')
             if okParse and type(payload) == 'table' and type(payload.ip) == 'string' then
                 local ip = normalizeIp(payload.ip)
-                local ttl = tonumber(payload.ttl) or 300
+                -- First-time game cache verification + resource install can take 10-25 minutes,
+                -- so enforce at least 60 minutes TTL on play tickets.
+                local rawTtl = tonumber(payload.ttl) or 3600
+                local ttl = math.max(rawTtl, 3600)
                 local accountId = payload.account_id or payload.accountId or payload.uid
                 local username = tostring(payload.username or 'Player')
+                local now = os.time()
                 allowedIps[ip] = {
                     account_id = accountId,
                     username = username,
-                    expires = os.time() + ttl
+                    expires = now + ttl
                 }
+                local lic = buildDFiveLicense(accountId, username)
+                if lic then
+                    lastVerifiedByIp[ip] = {
+                        account_id = accountId,
+                        username = username,
+                        license = lic,
+                        expires = now + 43200
+                    }
+                end
                 print(string.format('^5[DFive Auth] Da cap ve vao server cho %s (account_id=%s, ip=%s) trong %ds^0', username, tostring(accountId or 'n/a'), ip, ttl))
             end
             res.writeHead(200, { ['Content-Type'] = 'application/json' })
@@ -1353,6 +1366,7 @@ SetHttpHandler(function(req, res)
             if okParse and type(payload) == 'table' and type(payload.ip) == 'string' then
                 local ip = normalizeIp(payload.ip)
                 allowedIps[ip] = nil
+                lastVerifiedByIp[ip] = nil
                 -- Also kick currently connected player with that IP if online
                 for _, pid in ipairs(GetPlayers()) do
                     if normalizeIp(GetPlayerEndpoint(pid)) == ip then
