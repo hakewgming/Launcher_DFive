@@ -1,0 +1,7 @@
+# Start your configured framework, garage, banking and keys before dealership.
+ensure oxmysql
+ensure dfive_cardealer
+add_ace group.admin df.cardealer.admin allow
+add_ace group.admin command.dealerresolve allow
+# Optional server-only secret; do not use setr:
+# set df_dealer_webhook "YOUR_DISCORD_WEBHOOK_URL"

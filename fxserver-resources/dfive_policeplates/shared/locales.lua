@@ -1,0 +1,2 @@
+Locales={vi={denied='Không có quyền hoặc chưa vào ca trực.',failed='Thao tác thất bại. Kiểm tra nhật ký server.',busy='Hồ sơ đang được xử lý.',distance='Công dân hoặc phương tiện đã ra ngoài phạm vi.',expired='Yêu cầu không còn hiệu lực.',item='Không tìm thấy item hợp lệ.',integration='Chưa xác minh tích hợp garage/keys/impound. Xem README.'}}
+function T(k) return (Locales[Config.Locale] or Locales.vi)[k] or k end
