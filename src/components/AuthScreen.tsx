@@ -51,7 +51,7 @@ export function AuthScreen({
   language,
   adminBaseUrl,
   brandName,
-  wordmarkLogoUrl,
+  iconLogoUrl,
   backgroundUrl,
   pendingUpdate,
   updateProgress,
@@ -165,22 +165,40 @@ export function AuthScreen({
 
   const subtitleText = isRegister
     ? isVi
-      ? "Tạo tài khoản DFive để tham gia Dual Fate Roleplay."
-      : "Create a DFive account to join Dual Fate Roleplay."
+      ? "Tạo tài khoản DFive mới để tham gia Dual Fate Roleplay."
+      : "Create a new DFive account to join Dual Fate Roleplay."
     : isVi
-      ? "Đăng nhập tài khoản DFive để vào thành phố."
+      ? "Đăng nhập tài khoản DFive để kết nối vào thành phố."
       : "Sign in with your DFive account to enter the city.";
 
+  const isUpdating = Boolean(
+    updateProgress &&
+      (updateProgress.stage === "downloading" ||
+        updateProgress.stage === "checking" ||
+        updateProgress.stage === "verifying")
+  );
+
   return (
-    <main className="launcher-shell riot-auth-shell">
+    <main className="launcher-shell aaa-auth-shell">
+      {/* Full-bleed Dual Fate Roleplay skyline backdrop (identical to main launcher) */}
+      <div className="aaa-canvas-bg" aria-hidden="true">
+        <img
+          src={backgroundUrl || "/artworks/dfive-aaa-bg.jpg"}
+          alt=""
+          className="aaa-canvas-img"
+          draggable={false}
+        />
+        <div className="aaa-auth-scrim" />
+      </div>
+
       {/* Top frameless window drag region */}
       <div
         className="window-drag-region"
         onMouseDown={() => void windowStartDragging()}
       />
 
-      {/* Slim Riot-style top-right window controls */}
-      <div className="riot-top-right">
+      {/* Slim top-right window controls */}
+      <div className="aaa-top-window-bar">
         <div className="riot-win-controls">
           <button
             type="button"
@@ -203,312 +221,262 @@ export function AuthScreen({
         </div>
       </div>
 
-      {/* Left Column: Riot-style Sign-In Form (auto-syncs with Dark/Light Mode) */}
-      <section className="riot-auth-sidebar" aria-label="DFive Authentication">
-        <header className="riot-auth-brand">
-          <div className="riot-auth-logo-badge">
+      {/* Left Glass Auth Panel (Obsidian #0A0B0E + Neon Orange #FF7A18 + Cyber Cyan #2CE6D6) */}
+      <section className="aaa-auth-panel" aria-label="DFive Authentication">
+        <header className="aaa-auth-header">
+          <div className="aaa-auth-brand-row">
             <img
-              src="/brand/dfive-brush-logo.png"
+              src={iconLogoUrl || "/brand/df-sidebar-logo.png"}
               alt={brandName || "DFive"}
-              className="riot-auth-brush-logo"
+              className="aaa-auth-df-logo"
               draggable={false}
             />
+            <div className="aaa-auth-brand-copy">
+              <span className="aaa-auth-eyebrow">DFIVE IDENTITY // RP</span>
+              <h1 className="aaa-auth-title">DUAL FATE</h1>
+            </div>
           </div>
-          {wordmarkLogoUrl ? (
-            <img
-              src={wordmarkLogoUrl}
-              alt={brandName}
-              className="riot-auth-wordmark"
-              draggable={false}
-            />
-          ) : (
-            <h1 className="riot-auth-heading">DUAL FATE</h1>
-          )}
-          <p className="riot-auth-subtitle">{subtitleText}</p>
+          <p className="aaa-auth-subtitle">{subtitleText}</p>
         </header>
 
+        {/* Pending Update Banner (Cyber Cyan accent) */}
         {(pendingUpdate ||
           (updateProgress && updateProgress.stage !== "idle")) && (
-          <div role="status" className="riot-auth-update-box">
-            <div className="riot-auth-update-row">
-              <div className="riot-auth-update-copy">
-                <strong>
-                  {isVi
-                    ? `Có bản cập nhật mới${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}`
-                    : `New Update Available${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}`}
-                </strong>
-                <span>
-                  {updateProgress && updateProgress.stage !== "idle"
-                    ? updateProgress.message ||
-                      (isVi ? "Đang tải..." : "Downloading...")
-                    : isVi
-                      ? "Cập nhật nhanh để đồng bộ bản mới nhất."
-                      : "Update now for the latest fixes."}
-                </span>
-              </div>
-              {pendingUpdate && onApplyUpdate && (
-                <button
-                  type="button"
-                  className="riot-auth-update-btn"
-                  disabled={Boolean(
-                    updateProgress && updateProgress.stage !== "idle"
-                  )}
-                  onClick={() => void onApplyUpdate()}
-                >
-                  {updateProgress && updateProgress.stage !== "idle" ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <Download size={14} />
-                  )}
-                  <span>
-                    {updateProgress && updateProgress.stage !== "idle"
-                      ? `${Math.round(updateProgress.progress)}%`
-                      : isVi
-                        ? "Cập nhật"
-                        : "Update"}
-                  </span>
-                </button>
-              )}
+          <div role="status" className="aaa-auth-update-box">
+            <div className="aaa-auth-update-copy">
+              <strong>
+                {isVi
+                  ? `Có bản cập nhật mới${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}`
+                  : `New Update Available${pendingUpdate ? ` (#${pendingUpdate.latestSha})` : ""}`}
+              </strong>
+              <span>
+                {updateProgress && updateProgress.stage !== "idle"
+                  ? updateProgress.message ||
+                    (isVi ? "Đang tải..." : "Downloading...")
+                  : isVi
+                    ? "Cập nhật nhanh để đồng bộ bản mới nhất."
+                    : "Update now for the latest fixes."}
+              </span>
             </div>
-            {updateProgress && updateProgress.stage !== "idle" && (
-              <div className="riot-dl-track" style={{ marginBottom: 0 }}>
-                <div
-                  className="riot-dl-fill"
-                  style={{
-                    width: `${Math.min(100, Math.max(4, updateProgress.progress))}%`,
-                  }}
-                />
-              </div>
+            {pendingUpdate && onApplyUpdate && (
+              <button
+                type="button"
+                className="aaa-auth-update-btn"
+                onClick={() => void onApplyUpdate()}
+                disabled={isUpdating}
+              >
+                {isUpdating ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Download size={14} />
+                )}
+                <span>{isVi ? "Cập nhật" : "Update"}</span>
+              </button>
             )}
           </div>
         )}
 
-        {/* Segmented Tabs */}
-        <div className="riot-auth-tabs" role="tablist">
+        {/* Mode Switcher */}
+        <div className="aaa-auth-tabs" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={!isRegister}
-            className={`riot-auth-tab ${!isRegister ? "active" : ""}`}
+            className={`aaa-auth-tab ${!isRegister ? "active" : ""}`}
             onClick={() => handleSwitchMode("login")}
           >
-            {isVi ? "Đăng nhập" : "Sign In"}
+            <LogIn size={14} />
+            <span>{isVi ? "Đăng nhập" : "Sign In"}</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={isRegister}
-            className={`riot-auth-tab ${isRegister ? "active" : ""}`}
+            className={`aaa-auth-tab ${isRegister ? "active" : ""}`}
             onClick={() => handleSwitchMode("register")}
           >
-            {isVi ? "Tạo tài khoản" : "Sign Up"}
+            <UserPlus size={14} />
+            <span>{isVi ? "Đăng ký" : "Register"}</span>
           </button>
         </div>
 
-        {/* Form */}
-        <form className="riot-auth-form" onSubmit={(e) => void handleSubmit(e)}>
-          <div className="riot-auth-field">
-            <label htmlFor="auth-username">
-              {isVi ? "Tên tài khoản" : "Username"}
-            </label>
-            <div className="riot-auth-input-box">
-              <User size={16} className="riot-auth-icon" />
+        {/* Auth Form */}
+        <form className="aaa-auth-form" onSubmit={handleSubmit}>
+          <label className="aaa-field">
+            <span className="aaa-field-label">
+              {isVi ? "TÊN TÀI KHOẢN" : "USERNAME"}
+            </span>
+            <div className="aaa-input-wrap">
+              <User size={16} className="aaa-input-icon" />
               <input
-                id="auth-username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder={isVi ? "Nhập tên tài khoản..." : "Enter username..."}
                 autoComplete="username"
-                autoFocus
+                disabled={loading}
               />
             </div>
-          </div>
+          </label>
 
           {isRegister && (
-            <div className="riot-auth-field">
-              <label htmlFor="auth-email">
-                {isVi ? "Email (không bắt buộc)" : "Email (optional)"}
-              </label>
-              <div className="riot-auth-input-box">
-                <Mail size={16} className="riot-auth-icon" />
+            <label className="aaa-field">
+              <span className="aaa-field-label">
+                {isVi ? "EMAIL (TÙY CHỌN)" : "EMAIL (OPTIONAL)"}
+              </span>
+              <div className="aaa-input-wrap">
+                <Mail size={16} className="aaa-input-icon" />
                 <input
-                  id="auth-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@example.com"
                   autoComplete="email"
+                  disabled={loading}
                 />
               </div>
-            </div>
+            </label>
           )}
 
-          <div className="riot-auth-field">
-            <label htmlFor="auth-password">
-              {isVi ? "Mật khẩu" : "Password"}
-            </label>
-            <div className="riot-auth-input-box">
-              <Lock size={16} className="riot-auth-icon" />
+          <label className="aaa-field">
+            <span className="aaa-field-label">
+              {isVi ? "MẬT KHẨU" : "PASSWORD"}
+            </span>
+            <div className="aaa-input-wrap">
+              <Lock size={16} className="aaa-input-icon" />
               <input
-                id="auth-password"
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 autoComplete={isRegister ? "new-password" : "current-password"}
+                disabled={loading}
               />
               <button
                 type="button"
-                className="riot-auth-eye"
+                className="aaa-eye-btn"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label="Toggle password visibility"
                 tabIndex={-1}
               >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
-          </div>
+          </label>
 
           {isRegister && (
-            <div className="riot-auth-field">
-              <label htmlFor="auth-confirm-pw">
-                {isVi ? "Nhập lại mật khẩu" : "Confirm Password"}
-              </label>
-              <div className="riot-auth-input-box">
-                <Lock size={16} className="riot-auth-icon" />
+            <label className="aaa-field">
+              <span className="aaa-field-label">
+                {isVi ? "XÁC NHẬN MẬT KHẨU" : "CONFIRM PASSWORD"}
+              </span>
+              <div className="aaa-input-wrap">
+                <Lock size={16} className="aaa-input-icon" />
                 <input
-                  id="auth-confirm-pw"
                   type={showConfirmPassword ? "text" : "password"}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
                   autoComplete="new-password"
+                  disabled={loading}
                 />
                 <button
                   type="button"
-                  className="riot-auth-eye"
+                  className="aaa-eye-btn"
                   onClick={() => setShowConfirmPassword((prev) => !prev)}
-                  aria-label={
-                    showConfirmPassword ? "Hide password" : "Show password"
-                  }
+                  aria-label="Toggle confirm password visibility"
                   tabIndex={-1}
                 >
-                  {showConfirmPassword ? (
-                    <EyeOff size={16} />
-                  ) : (
-                    <Eye size={16} />
-                  )}
+                  {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
-            </div>
+            </label>
           )}
 
           {!isRegister && (
-            <label className="riot-auth-remember">
+            <label className="aaa-remember-row">
               <input
                 type="checkbox"
                 checked={rememberUsername}
                 onChange={(e) => setRememberUsername(e.target.checked)}
               />
               <span>
-                {isVi
-                  ? "Ghi nhớ tên tài khoản & phiên đăng nhập"
-                  : "Remember username & stay signed in"}
+                {isVi ? "Ghi nhớ tên đăng nhập" : "Remember username"}
               </span>
             </label>
           )}
 
-          {error && <div className="riot-auth-error">{error}</div>}
+          {error && (
+            <div className="aaa-auth-error" role="alert">
+              {error}
+            </div>
+          )}
 
-          <button type="submit" disabled={loading} className="riot-auth-submit">
-            {loading ? (
-              <Loader2 size={18} className="spin" />
-            ) : isRegister ? (
-              <UserPlus size={18} />
-            ) : (
-              <LogIn size={18} />
-            )}
-            <span>
-              {loading
-                ? isVi
-                  ? "Đang xác thực..."
-                  : "Authenticating..."
-                : isRegister
-                  ? isVi
-                    ? "Tạo tài khoản mới"
-                    : "Create Account"
-                  : isVi
-                    ? "Đăng nhập"
-                    : "Sign In"}
-            </span>
-          </button>
+          {/* Exact 45° chamfered AAA Submit Button matching ▶ VÀO SERVER */}
+          <div className="aaa-play-glow-wrap aaa-auth-submit-wrap">
+            <button
+              type="submit"
+              className="aaa-play-btn aaa-auth-submit-btn"
+              disabled={loading}
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={17} className="spin" />
+                  <span>{isVi ? "ĐANG XÁC THỰC..." : "SIGNING IN..."}</span>
+                </>
+              ) : isRegister ? (
+                <>
+                  <UserPlus size={17} />
+                  <span>{isVi ? "TẠO TÀI KHOẢN" : "CREATE ACCOUNT"}</span>
+                </>
+              ) : (
+                <>
+                  <LogIn size={17} />
+                  <span>{isVi ? "ĐĂNG NHẬP" : "SIGN IN"}</span>
+                </>
+              )}
+            </button>
+          </div>
         </form>
 
-        <footer className="riot-auth-footer">
-          <div className="riot-auth-trust">
-            <ShieldCheck size={14} color="#22c55e" />
-            <span>
-              {isVi
-                ? "DFive Guard • Ghi nhớ phiên 30 ngày"
-                : "DFive Guard • 30-day secure session"}
+        {/* Bottom Status & Auth Server Health Diagnostics */}
+        <footer className="aaa-auth-footer">
+          <div className="aaa-auth-footer-row">
+            <span className="aaa-auth-guard-badge">
+              <ShieldCheck size={14} color="#2CE6D6" />
+              <span>DFive Guard Active</span>
             </span>
+            <button
+              type="button"
+              className="aaa-auth-diag-btn"
+              onClick={() => void handleRunDiagnostics()}
+              disabled={diagLoading}
+            >
+              {diagLoading ? (
+                <Loader2 size={13} className="spin" />
+              ) : (
+                <Activity size={13} />
+              )}
+              <span>{isVi ? "Kiểm tra kết nối" : "Check Auth"}</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            className="riot-auth-diag-btn"
-            onClick={() => void handleRunDiagnostics()}
-            disabled={diagLoading}
-          >
-            {diagLoading ? (
-              <Loader2 size={13} className="spin" />
-            ) : (
-              <Activity size={13} />
-            )}
-            <span>
-              {diagLoading
-                ? isVi
-                  ? "Đang kiểm tra..."
-                  : "Testing..."
-                : isVi
-                  ? "Kiểm tra kết nối máy chủ"
-                  : "Test Server Connection"}
-            </span>
-          </button>
 
           {diagResult && (
             <div
-              className={`riot-auth-diag-result ${
-                diagResult.ok && !diagResult.isLoopback ? "ok" : "warn"
-              }`}
+              className={`aaa-auth-diag-res ${diagResult.ok ? "ok" : "err"}`}
             >
-              <div>
-                <strong>API:</strong> {diagResult.url} ({diagResult.latencyMs}ms)
-              </div>
-              <div>{diagResult.message}</div>
+              {diagResult.ok
+                ? isVi
+                  ? `✓ Auth API trực tuyến (${diagResult.latencyMs} ms)`
+                  : `✓ Auth API online (${diagResult.latencyMs} ms)`
+                : diagResult.message || "Auth API offline"}
             </div>
           )}
-        </footer>
-      </section>
 
-      {/* Right Column: Full-bleed Night Los Santos Lamborghini Showcase */}
-      <section className="riot-auth-visual" aria-hidden="true">
-        <video
-          className="riot-auth-video"
-          src="/video/launcher-bg.mp4"
-          poster={backgroundUrl}
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="auto"
-          controls={false}
-          disablePictureInPicture
-          disableRemotePlayback
-          tabIndex={-1}
-        />
-        <div className="riot-auth-visual-scrim" />
+          <div className="aaa-auth-version-line">
+            <span>DUAL FATE ROLEPLAY</span>
+            <span className="aaa-version-tag">v1.2.0</span>
+          </div>
+        </footer>
       </section>
     </main>
   );
