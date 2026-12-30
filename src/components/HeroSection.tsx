@@ -6,7 +6,6 @@ import type {
   ServerStatus,
   UpdateProgress,
 } from "@/types/launcher";
-import { getTranslations } from "@/i18n/translations";
 
 interface HeroSectionProps {
   language: Language;
@@ -15,8 +14,7 @@ interface HeroSectionProps {
   isLaunching: boolean;
   isGameRunning?: boolean;
   hasUpdateAvailable: boolean;
-  wordmarkLogoUrl?: string;
-  playButtonText?: string;
+  versionLabel?: string;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   maintenanceBanner?: MaintenanceBanner | null;
@@ -26,11 +24,6 @@ interface HeroSectionProps {
   onRetryServer: () => void;
 }
 
-function extractSpeedLabel(message: string): string | null {
-  const m = message.match(/(\d+(?:\.\d+)?\s*(?:MB|KB|GB)\/s)/i);
-  return m ? m[1].toUpperCase() : null;
-}
-
 export function HeroSection({
   language,
   serverStatus,
@@ -38,8 +31,7 @@ export function HeroSection({
   isLaunching,
   isGameRunning = false,
   hasUpdateAvailable,
-  wordmarkLogoUrl,
-  playButtonText,
+  versionLabel = "v1.2.0",
   maintenanceMode = false,
   maintenanceMessage,
   maintenanceBanner,
@@ -48,7 +40,7 @@ export function HeroSection({
   onUpdateNow,
   onRetryServer,
 }: HeroSectionProps) {
-  const t = getTranslations(language);
+  const isVi = language === "vi";
   const [completeFlash, setCompleteFlash] = useState(false);
 
   const isDownloading = updateProgress.stage === "downloading";
@@ -59,9 +51,7 @@ export function HeroSection({
     0,
     Math.min(100, Math.round(updateProgress.progress))
   );
-  const speedLabel = extractSpeedLabel(updateProgress.message || "");
 
-  // Brief 100% completion flash before morphing back to orange Play button
   useEffect(() => {
     if (
       (updateProgress.stage === "verifying" && clampedPct >= 100) ||
@@ -94,13 +84,6 @@ export function HeroSection({
     onPlay();
   };
 
-  // SVG circular progress inside the Updating capsule (36x36, r=15)
-  const radius = 15;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = isVerifying
-    ? circumference * 0.68
-    : circumference * (1 - clampedPct / 100);
-
   let ctaStateClass = "state-play";
   if (isUpdating) {
     ctaStateClass = "state-updating";
@@ -112,8 +95,24 @@ export function HeroSection({
     ctaStateClass = "state-muted";
   }
 
+  const barPct = isUpdating ? Math.max(6, clampedPct) : hasUpdateAvailable ? 42 : 100;
+  const barStatusText = isUpdating
+    ? updateProgress.message ||
+      (isVerifying
+        ? isVi
+          ? "Đang xác thực dữ liệu..."
+          : "Verifying files..."
+        : `${clampedPct}%`)
+    : hasUpdateAvailable
+      ? isVi
+        ? "Có bản cập nhật mới"
+        : "Update available"
+      : isVi
+        ? "Sẵn sàng kết nối"
+        : "Ready to launch";
+
   return (
-    <section className="riot-hero-cluster">
+    <section className="aaa-action-dock" aria-label="Launch Controls">
       {maintenanceBanner?.active && (
         <div
           className={`dfive-dynamic-banner level-${maintenanceBanner.level || "info"}`}
@@ -122,199 +121,118 @@ export function HeroSection({
           <span className="dfive-dynamic-banner-dot" aria-hidden="true" />
           <div className="dfive-dynamic-banner-body">
             <strong>
-              {language === "vi"
-                ? maintenanceBanner.titleVi
-                : maintenanceBanner.titleEn}
+              {isVi ? maintenanceBanner.titleVi : maintenanceBanner.titleEn}
             </strong>
             <span>
-              {language === "vi"
-                ? maintenanceBanner.messageVi
-                : maintenanceBanner.messageEn}
+              {isVi ? maintenanceBanner.messageVi : maintenanceBanner.messageEn}
             </span>
           </div>
         </div>
       )}
 
-      <img
-        src={wordmarkLogoUrl || "/brand/dfive-wordmark.png"}
-        alt="Dual Fate Roleplay"
-        className="riot-hero-wordmark"
-        draggable={false}
-      />
-
-      <div className="riot-cta-wrap">
-        <div className="riot-cta-row">
+      {/* Row 1: Chamfered AAA Play Button + Live Server Status Pill */}
+      <div className="aaa-play-row">
+        <div className={`aaa-play-glow-wrap ${ctaStateClass}`}>
           <button
             type="button"
-            className={`riot-play-btn ${ctaStateClass} ${completeFlash ? "flash-complete" : ""}`}
+            className={`aaa-play-btn ${ctaStateClass} ${completeFlash ? "flash-complete" : ""}`}
             onClick={handlePrimaryClick}
             disabled={buttonDisabled}
           >
             {isUpdating ? (
-              <span className="riot-updating-inner">
-                <span className="riot-ring-wrap">
-                  <svg
-                    className={`riot-ring-svg ${isVerifying ? "spin-indeterminate" : ""}`}
-                    viewBox="0 0 36 36"
-                    aria-hidden="true"
-                  >
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={radius}
-                      fill="none"
-                      stroke="rgba(255, 255, 255, 0.14)"
-                      strokeWidth="2.8"
-                    />
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r={radius}
-                      fill="none"
-                      stroke="#FF7A00"
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={dashOffset}
-                    />
-                  </svg>
-                  {!isVerifying && (
-                    <span className="riot-ring-pct">{clampedPct}</span>
-                  )}
+              <>
+                <Loader2 size={18} className="spin" />
+                <span>
+                  {isVerifying
+                    ? isVi
+                      ? "XÁC THỰC..."
+                      : "VERIFYING..."
+                    : `${isVi ? "CẬP NHẬT" : "UPDATING"} ${clampedPct}%`}
                 </span>
-
-                <span className="riot-updating-text">
-                  <span className="riot-updating-title">
-                    {isVerifying
-                      ? language === "vi"
-                        ? "Đang xác thực dữ liệu..."
-                        : "Verifying data..."
-                      : language === "vi"
-                        ? "Đang cập nhật..."
-                        : "Updating..."}
-                  </span>
-                  <span className="riot-updating-sub">
-                    {speedLabel ||
-                      (isVerifying
-                        ? `${clampedPct}%`
-                        : updateProgress.message || `${clampedPct}%`)}
-                  </span>
-                </span>
-              </span>
+              </>
             ) : isGameRunning ? (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc in-game">
-                  <span className="riot-ingame-pulse" aria-hidden="true" />
-                </span>
-                <span className="riot-play-label">
-                  {language === "vi" ? "Đang trong thành phố" : "In Game"}
-                </span>
-              </span>
+              <>
+                <span className="aaa-ingame-dot" aria-hidden="true" />
+                <span>{isVi ? "ĐANG TRONG GAME" : "IN GAME"}</span>
+              </>
             ) : hasUpdateAvailable ? (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc">
-                  <Download size={16} strokeWidth={2.5} color="#FFFFFF" />
-                </span>
-                <span className="riot-play-label">
-                  {language === "vi" ? "Cập nhật" : "Update"}
-                </span>
-              </span>
+              <>
+                <Download size={18} strokeWidth={2.5} />
+                <span>{isVi ? "CẬP NHẬT NGAY" : "UPDATE NOW"}</span>
+              </>
             ) : maintenanceMode ? (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc muted">
-                  <Wrench size={15} color="#FFFFFF" />
-                </span>
-                <span className="riot-play-label">
-                  {language === "vi" ? "Bảo trì" : "Maintenance"}
-                </span>
-              </span>
+              <>
+                <Wrench size={17} />
+                <span>{isVi ? "BẢO TRÌ" : "MAINTENANCE"}</span>
+              </>
             ) : isLaunching ? (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc">
-                  <Loader2 size={16} className="spin" color="#FFFFFF" />
-                </span>
-                <span className="riot-play-label">{t.hero.launching}</span>
-              </span>
+              <>
+                <Loader2 size={18} className="spin" />
+                <span>{isVi ? "ĐANG MỞ GAME..." : "LAUNCHING..."}</span>
+              </>
             ) : isOffline ? (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc muted">
-                  <RefreshCw size={15} color="#FFFFFF" />
-                </span>
-                <span className="riot-play-label">
-                  {language === "vi" ? "Thử lại" : "Retry"}
-                </span>
-              </span>
+              <>
+                <RefreshCw size={17} />
+                <span>{isVi ? "THỬ LẠI" : "RETRY"}</span>
+              </>
             ) : (
-              <span className="riot-play-inner">
-                <span className="riot-icon-disc">
-                  <Play
-                    size={17}
-                    fill="#FFFFFF"
-                    color="#FFFFFF"
-                    style={{ marginLeft: 2 }}
-                  />
-                </span>
-                <span className="riot-play-label">
-                  {language === "vi"
-                    ? !playButtonText || playButtonText.trim().toUpperCase() === "CHƠI NGAY"
-                      ? "Chơi ngay"
-                      : playButtonText
-                    : !playButtonText || playButtonText.trim().toUpperCase() === "PLAY NOW"
-                      ? "Play"
-                      : playButtonText}
-                </span>
-              </span>
+              <>
+                <Play size={17} fill="currentColor" strokeWidth={0} />
+                <span>{isVi ? "VÀO SERVER" : "PLAY NOW"}</span>
+              </>
             )}
           </button>
-
-          {isGameRunning && onStopGame && (
-            <button
-              type="button"
-              className="riot-stop-game-btn"
-              onClick={onStopGame}
-              title={language === "vi" ? "Đóng tiến trình game" : "Stop game process"}
-            >
-              <Square size={14} fill="currentColor" />
-              <span>{language === "vi" ? "Tắt game" : "Stop"}</span>
-            </button>
-          )}
         </div>
 
-        {/* Thin 3px orange progress bar directly beneath button during Updating */}
-        {isUpdating && (
-          <div className="riot-under-bar-track">
-            <div
-              className={`riot-under-bar-fill ${isVerifying ? "indeterminate" : ""}`}
-              style={isVerifying ? undefined : { width: `${Math.max(4, clampedPct)}%` }}
-            />
-          </div>
+        {isGameRunning && onStopGame && (
+          <button
+            type="button"
+            className="aaa-stop-btn"
+            onClick={onStopGame}
+            title={isVi ? "Đóng tiến trình game" : "Stop game process"}
+          >
+            <Square size={13} fill="currentColor" />
+            <span>{isVi ? "TẮT GAME" : "STOP"}</span>
+          </button>
         )}
 
-        {/* Single canonical server status line right next to the Play button */}
-        <div className="riot-server-status-line">
-          <span
-            className={`riot-status-dot ${
-              maintenanceMode
-                ? "maintenance"
-                : serverStatus.online
-                  ? "online"
-                  : "offline"
-            }`}
-          />
-          <span className="riot-status-text">
-            {maintenanceMode
-              ? maintenanceMessage ||
-                (language === "vi"
-                  ? "Bảo trì • Server chính"
-                  : "Maintenance • Main Server")
+        {/* Live Status Pill: 186/300 • 18 ms */}
+        <div
+          className={`aaa-status-pill ${
+            maintenanceMode
+              ? "maintenance"
               : serverStatus.online
-                ? language === "vi"
-                  ? `Trực tuyến • ${serverStatus.players}/${serverStatus.maxPlayers} người chơi • ${serverStatus.ping}ms`
-                  : `Online • ${serverStatus.players}/${serverStatus.maxPlayers} players • ${serverStatus.ping}ms`
-                : language === "vi"
-                  ? "Ngoại tuyến • Server chính"
-                  : "Offline • Main Server"}
+                ? "online"
+                : "offline"
+          }`}
+          onClick={isOffline ? onRetryServer : undefined}
+          role={isOffline ? "button" : "status"}
+          title={isOffline ? (isVi ? "Bấm để kiểm tra lại" : "Click to retry") : undefined}
+        >
+          <span className="aaa-status-dot" aria-hidden="true" />
+          <span className="aaa-status-text">
+            {maintenanceMode
+              ? maintenanceMessage || (isVi ? "Đang bảo trì" : "Maintenance")
+              : serverStatus.online
+                ? `${serverStatus.players}/${serverStatus.maxPlayers} • ${serverStatus.ping} ms`
+                : isVi
+                  ? "Ngoại tuyến • Thử lại"
+                  : "Offline • Retry"}
           </span>
+        </div>
+      </div>
+
+      {/* Row 2: Slim Version Progress Bar (v1.2.0) */}
+      <div className="aaa-version-bar">
+        <div className="aaa-version-meta">
+          <span className="aaa-version-tag">{versionLabel}</span>
+          <span className="aaa-version-state">{barStatusText}</span>
+        </div>
+        <div className="aaa-version-track">
+          <div
+            className={`aaa-version-fill ${isVerifying ? "indeterminate" : ""}`}
+            style={isVerifying ? undefined : { width: `${barPct}%` }}
+          />
         </div>
       </div>
     </section>

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Video, VideoOff } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { LAUNCHER_CONFIG } from "@/config/launcher.config";
 import { getTranslations } from "@/i18n/translations";
 import { launcherAudio } from "@/services/launcherAudio";
@@ -79,7 +78,7 @@ export default function App() {
   const [bootOverlayVisible, setBootOverlayVisible] = useState(true);
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
-  const [activeFeedId, setActiveFeedId] = useState<string>(
+  const [, setActiveFeedId] = useState<string>(
     () => loadCachedLauncherCms().feedItems[0]?.id ?? "main-server"
   );
   const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
@@ -494,13 +493,6 @@ export default function App() {
     };
   }, [showToast, reportAntiCheatToAdmin]);
 
-  const activeFeedItem = useMemo(
-    () =>
-      cms.feedItems.find((item) => item.id === activeFeedId) ??
-      cms.feedItems[0],
-    [activeFeedId, cms.feedItems]
-  );
-
   const handleToggleLanguage = async () => {
     const nextLang = settings.language === "vi" ? "en" : "vi";
     const next = { ...settings, language: nextLang as "vi" | "en" };
@@ -865,25 +857,6 @@ export default function App() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-  const [bgVideoEnabled, setBgVideoEnabled] = useState(true);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const bgVideoRef = useRef<HTMLVideoElement>(null);
-
-  const handleToggleBgVideo = () => {
-    setBgVideoEnabled((prev) => {
-      const next = !prev;
-      const vid = bgVideoRef.current;
-      if (vid) {
-        if (next) {
-          void vid.play().catch(() => {});
-        } else {
-          vid.pause();
-        }
-      }
-      return next;
-    });
-  };
-
   const handleRetryServer = async () => {
     playClickSfx();
     const host = cms.serverHost || LAUNCHER_CONFIG.mainServer.host;
@@ -905,24 +878,14 @@ export default function App() {
     }
   };
 
-  const handleScrollToTop = () => {
-    scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const handleScrollToNews = () => {
-    const el = document.getElementById("riot-news-section");
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
   const bootTasksDone = bootReady && authChecked;
   const effectiveBootProgress = bootTasksDone ? 100 : bootProgress;
 
-  const isMainVideoActive =
-    bgVideoEnabled &&
-    (activeFeedItem?.category === "server" ||
-      activeFeedItem?.id === cms.feedItems[0]?.id);
+  const versionDisplay = pendingAppUpdate
+    ? `v1.2.0 → #${pendingAppUpdate.latestSha}`
+    : pendingClientUpdate
+      ? `v1.2.0 → ${pendingClientUpdate}`
+      : "v1.2.0";
 
   return (
     <>
@@ -931,9 +894,9 @@ export default function App() {
           language={settings.language}
           adminBaseUrl={adminCmsBaseUrl}
           brandName={cms.brandName || "DFive"}
-          iconLogoUrl={cms.iconLogoUrl}
+          iconLogoUrl="/brand/df-sidebar-logo.png"
           wordmarkLogoUrl={cms.wordmarkLogoUrl}
-          backgroundUrl={cms.splashBackgroundUrl}
+          backgroundUrl="/artworks/dfive-aaa-bg.jpg"
           pendingUpdate={pendingAppUpdate}
           updateProgress={updateProgress}
           onApplyUpdate={handleApplyManualUpdate}
@@ -950,101 +913,57 @@ export default function App() {
       )}
 
       {bootTasksDone && authUser && (
-        <main className="launcher-shell riot-shell">
-          {/* Full-bleed night Los Santos Lamborghini video/image backdrop */}
-          <div className="hero-backdrop" aria-hidden="true">
-            <video
-              ref={bgVideoRef}
-              className={`hero-backdrop-video ${isMainVideoActive ? "active" : ""}`}
-              src="/video/launcher-bg.mp4"
-              poster={cms.feedItems[0]?.artwork || cms.splashBackgroundUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="auto"
-              controls={false}
-              disablePictureInPicture
-              disableRemotePlayback
-              tabIndex={-1}
+        <main className="launcher-shell aaa-shell">
+          {/* Full-bleed Dual Fate Roleplay skyline background (untouched artwork) */}
+          <div className="aaa-canvas-bg" aria-hidden="true">
+            <img
+              src="/artworks/dfive-aaa-bg.jpg"
+              alt=""
+              className="aaa-canvas-img"
+              draggable={false}
             />
-            {cms.feedItems.map((item) => (
-              <img
-                key={item.id}
-                src={item.artwork}
-                alt=""
-                className={`hero-backdrop-img ${!isMainVideoActive && item.id === activeFeedItem.id ? "active" : ""}`}
-              />
-            ))}
+            {/* Bottom 40% dark gradient scrim for crisp contrast on bottom HUD */}
+            <div className="aaa-bottom-scrim" />
           </div>
-          <div className="riot-backdrop-gradient" aria-hidden="true" />
 
-          {/* Top frameless window drag strip */}
+          {/* Frameless window drag strip across top */}
           <div
             className="window-drag-region"
             onMouseDown={() => void windowStartDragging()}
           />
 
-          {/* Top-left single 52x52 DFive silver brush logo button + synced progress ring + drawer */}
+          {/* 72px Left Vertical Glass Sidebar */}
           <LeftRail
             activeTab={activeTab}
             language={settings.language}
-            brandName={cms.brandName}
-            updateProgress={updateProgress}
-            hasUpdateAvailable={Boolean(pendingAppUpdate || pendingClientUpdate)}
-            pendingVersionLabel={
-              pendingAppUpdate
-                ? `Launcher #${pendingAppUpdate.latestSha}`
-                : pendingClientUpdate
-                  ? `Client ${pendingClientUpdate}`
-                  : undefined
-            }
-            onSelectTab={setActiveTab}
-            onScrollToNews={handleScrollToNews}
-            onScrollToTop={handleScrollToTop}
-            onCheckUpdate={() => void handleManualCheckUpdate()}
-            onApplyUpdate={() => void handleApplyManualUpdate()}
-            onLogout={() => void handleLogout()}
-          />
-
-          {/* Top-right slim window controls + single 42x42 circular avatar button */}
-          <TopBar
-            language={settings.language}
-            notifications={notifications}
             username={authUser.username}
             displayName={authUser.displayName}
             role={authUser.role}
             isGameRunning={isGameRunning}
-            onOpenSettings={() => setActiveTab("settings")}
-            onLogout={() => void handleLogout()}
+            notifications={notifications}
+            updateProgress={updateProgress}
+            hasUpdateAvailable={Boolean(pendingAppUpdate || pendingClientUpdate)}
+            discordUrl={cms.discordUrl || LAUNCHER_CONFIG.links.discord}
+            websiteUrl={cms.websiteUrl || LAUNCHER_CONFIG.links.website}
+            rulesUrl={cms.rulesUrl || LAUNCHER_CONFIG.links.rules}
+            onSelectTab={setActiveTab}
+            onOpenEvents={() => setActiveTab("updates")}
+            onCheckUpdate={() => void handleManualCheckUpdate()}
             onToggleLanguage={() => void handleToggleLanguage()}
             onMarkNotificationsRead={() =>
               setNotifications((prev) =>
                 prev.map((n) => ({ ...n, unread: false }))
               )
             }
+            onLogout={() => void handleLogout()}
           />
 
-          {/* Bottom-right utility button (Video/Motion toggle) */}
-          <div className="riot-media-controls">
-            <button
-              type="button"
-              className={`riot-media-btn riot-has-tooltip-left ${!bgVideoEnabled ? "muted" : ""}`}
-              onClick={handleToggleBgVideo}
-              data-tooltip={
-                settings.language === "vi"
-                  ? "Bật/tắt video nền"
-                  : "Toggle background video"
-              }
-              aria-label="Toggle background video"
-            >
-              {bgVideoEnabled ? <Video size={18} /> : <VideoOff size={18} />}
-            </button>
-          </div>
+          {/* Top-right slim frameless window controls */}
+          <TopBar language={settings.language} />
 
-          {/* Vertically scrollable Riot Client viewport (Hero negative space -> 3 peeking cards -> #0F1115 patch notes) */}
-          <div className="riot-scroll-viewport" ref={scrollContainerRef}>
-            <div className="riot-hero-stage">
+          {/* Bottom HUD: Bottom-Left Action Dock + Bottom-Right Floating Cards */}
+          <div className="aaa-main-stage">
+            <div className="aaa-bottom-hud">
               <HeroSection
                 language={settings.language}
                 serverStatus={serverStatus}
@@ -1054,12 +973,7 @@ export default function App() {
                 hasUpdateAvailable={Boolean(
                   pendingAppUpdate || pendingClientUpdate
                 )}
-                wordmarkLogoUrl={cms.wordmarkLogoUrl}
-                playButtonText={
-                  settings.language === "vi"
-                    ? cms.playButtonTextVi
-                    : cms.playButtonTextEn
-                }
+                versionLabel={versionDisplay}
                 maintenanceMode={cms.maintenanceMode}
                 maintenanceMessage={
                   settings.language === "vi"
@@ -1072,17 +986,16 @@ export default function App() {
                 onUpdateNow={() => void handleApplyManualUpdate()}
                 onRetryServer={() => void handleRetryServer()}
               />
-            </div>
 
-            <FeedStack
-              language={settings.language}
-              items={effectiveFeedItems}
-              activeId={activeFeedItem.id}
-              onSelect={(id) => {
-                setActiveFeedId(id);
-              }}
-              onViewMore={() => setActiveTab("updates")}
-            />
+              <FeedStack
+                language={settings.language}
+                items={effectiveFeedItems}
+                onSelect={(id) => {
+                  setActiveFeedId(id);
+                }}
+                onViewMore={() => setActiveTab("updates")}
+              />
+            </div>
           </div>
 
       {activeTab === "updates" && (

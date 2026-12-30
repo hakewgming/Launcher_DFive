@@ -4948,3 +4948,679 @@ body,
   border-radius: 999px;
   background: currentColor;
 }
+
+/* ============================================================================
+   AAA OBSIDIAN / NEON ORANGE / CYBER CYAN LAUNCHER REDESIGN
+   Palette: #0A0B0E (Obsidian), #FF7A18 (Neon Orange), #2CE6D6 (Cyber Cyan)
+   ============================================================================ */
+
+.aaa-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0a0b0e;
+  color: #f8fafc;
+}
+
+/* 1. Full-Bleed Canvas + Bottom 40% Dark Gradient Scrim */
+.aaa-canvas-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: #0a0b0e;
+}
+
+.aaa-canvas-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+}
+
+.aaa-bottom-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 42%;
+  background: linear-gradient(
+    to top,
+    rgba(10, 11, 14, 0.96) 0%,
+    rgba(10, 11, 14, 0.72) 48%,
+    rgba(10, 11, 14, 0) 100%
+  );
+  pointer-events: none;
+}
+
+/* Top-Right Slim Window Controls */
+.aaa-top-window-bar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 50;
+  padding: 6px 8px;
+}
+
+/* 2. Left Vertical Glass Sidebar (~72px) */
+.aaa-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 72px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0 18px;
+  background: rgba(10, 11, 14, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.aaa-sidebar-logo-btn {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  padding: 4px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+
+.aaa-sidebar-logo-btn:hover {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 10px rgba(44, 230, 214, 0.45));
+}
+
+.aaa-sidebar-logo-img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 0 8px rgba(44, 230, 214, 0.24));
+}
+
+.aaa-logo-ring {
+  position: absolute;
+  inset: 1px;
+  width: 48px;
+  height: 48px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.aaa-logo-update-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff7a18;
+  box-shadow: 0 0 10px rgba(255, 122, 24, 0.9);
+  border: 1.5px solid #0a0b0e;
+}
+
+.aaa-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.aaa-sidebar-footer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.aaa-nav-btn {
+  position: relative;
+  width: 46px;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: rgba(203, 213, 225, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.aaa-nav-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.aaa-nav-btn.discord:hover {
+  color: #2ce6d6;
+  border-color: rgba(44, 230, 214, 0.35);
+  background: rgba(44, 230, 214, 0.1);
+}
+
+.aaa-nav-btn.active {
+  color: #ff7a18;
+  background: rgba(255, 122, 24, 0.14);
+  border-color: rgba(255, 122, 24, 0.28);
+}
+
+/* Neon orange glowing indicator bar on the left edge of active nav icon */
+.aaa-nav-btn.active::before {
+  content: "";
+  position: absolute;
+  left: -13px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3.5px;
+  height: 24px;
+  border-radius: 0 4px 4px 0;
+  background: #ff7a18;
+  box-shadow: 0 0 12px rgba(255, 122, 24, 0.95), 0 0 4px #ff9a2e;
+}
+
+/* Right-side glass tooltip for sidebar icons */
+.aaa-nav-btn[data-tooltip]::after,
+.aaa-avatar-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(10, 11, 14, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  z-index: 90;
+}
+
+.aaa-nav-btn[data-tooltip]:hover::after,
+.aaa-avatar-btn[data-tooltip]:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+.aaa-avatar-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(44, 230, 214, 0.45);
+  background: linear-gradient(135deg, rgba(255, 122, 24, 0.22), rgba(44, 230, 214, 0.16));
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.aaa-avatar-btn:hover,
+.aaa-avatar-btn.open {
+  transform: scale(1.06);
+  border-color: #2ce6d6;
+  box-shadow: 0 0 14px rgba(44, 230, 214, 0.4);
+}
+
+.aaa-avatar-initial {
+  line-height: 1;
+}
+
+.aaa-avatar-status {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid #0a0b0e;
+}
+
+.aaa-avatar-status.in-game {
+  background: #2ce6d6;
+  box-shadow: 0 0 8px rgba(44, 230, 214, 0.9);
+}
+
+.aaa-avatar-unread {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff7a18;
+  border: 1.5px solid #0a0b0e;
+}
+
+.aaa-account-popover {
+  position: absolute;
+  left: 64px;
+  bottom: 0;
+  width: 268px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(10, 11, 14, 0.94);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.68);
+  z-index: 80;
+}
+
+/* 3. Main Stage & Bottom HUD */
+.aaa-main-stage {
+  position: relative;
+  z-index: 10;
+  margin-left: 72px;
+  width: calc(100vw - 72px);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 24px 36px 30px;
+  pointer-events: none;
+}
+
+.aaa-bottom-hud {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  width: 100%;
+  pointer-events: auto;
+}
+
+/* Bottom-Left Action Dock */
+.aaa-action-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 540px;
+}
+
+.aaa-play-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* Outer glow wrapper so drop-shadow follows the exact 45-degree chamfered polygon */
+.aaa-play-glow-wrap {
+  display: inline-flex;
+  filter: drop-shadow(0 0 18px rgba(255, 122, 24, 0.52))
+    drop-shadow(0 8px 22px rgba(255, 106, 0, 0.32));
+  transition: filter 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aaa-play-glow-wrap:hover {
+  filter: drop-shadow(0 0 26px rgba(255, 154, 46, 0.78))
+    drop-shadow(0 10px 26px rgba(255, 106, 0, 0.45));
+  transform: translateY(-2px);
+}
+
+.aaa-play-glow-wrap.state-update-ready {
+  filter: drop-shadow(0 0 18px rgba(44, 230, 214, 0.45));
+}
+
+.aaa-play-glow-wrap.state-in-game {
+  filter: drop-shadow(0 0 16px rgba(34, 197, 94, 0.42));
+}
+
+.aaa-play-glow-wrap.state-muted {
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.5));
+}
+
+/* Exact 45° symmetrical chamfered AAA Play button */
+.aaa-play-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 236px;
+  height: 58px;
+  padding: 0 34px;
+  border: none;
+  clip-path: polygon(
+    16px 0,
+    100% 0,
+    100% calc(100% - 16px),
+    calc(100% - 16px) 100%,
+    0 100%,
+    0 16px
+  );
+  background: linear-gradient(135deg, #ff6a00 0%, #ff9a2e 100%);
+  color: #0a0b0e;
+  font-size: 16px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: filter 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.aaa-play-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.aaa-play-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.aaa-play-btn.state-update-ready {
+  background: linear-gradient(135deg, #2ce6d6 0%, #7ff6ec 100%);
+  color: #0a0b0e;
+}
+
+.aaa-play-btn.state-updating {
+  background: rgba(16, 20, 28, 0.92);
+  color: #ff9a2e;
+  cursor: progress;
+}
+
+.aaa-play-btn.state-in-game {
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%);
+  color: #052e16;
+  cursor: default;
+}
+
+.aaa-play-btn.state-muted {
+  background: rgba(30, 34, 44, 0.88);
+  color: #cbd5e1;
+}
+
+.aaa-ingame-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #052e16;
+  animation: dfivePulseDot 1.6s ease-in-out infinite;
+}
+
+.aaa-stop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 46px;
+  padding: 0 16px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  background: rgba(30, 12, 16, 0.82);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.aaa-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ffffff;
+}
+
+/* Status Pill: • 186/300 • 18 ms */
+.aaa-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: rgba(10, 11, 14, 0.68);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.aaa-status-pill.offline {
+  cursor: pointer;
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+}
+
+.aaa-status-pill.offline:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.aaa-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.9);
+  flex-shrink: 0;
+}
+
+.aaa-status-pill.offline .aaa-status-dot {
+  background: #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
+}
+
+.aaa-status-pill.maintenance .aaa-status-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.85);
+}
+
+/* Slim Version Progress Bar (v1.2.0) */
+.aaa-version-bar {
+  width: 340px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aaa-version-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.aaa-version-tag {
+  font-weight: 800;
+  color: #2ce6d6;
+  letter-spacing: 0.06em;
+}
+
+.aaa-version-state {
+  color: rgba(203, 213, 225, 0.85);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 230px;
+}
+
+.aaa-version-track {
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.aaa-version-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6a00 0%, #ff9a2e 70%, #2ce6d6 100%);
+  box-shadow: 0 0 12px rgba(255, 122, 24, 0.8);
+  transition: width 0.25s ease;
+}
+
+.aaa-version-fill.indeterminate {
+  width: 45%;
+  animation: aaaShimmerSlide 1.3s ease-in-out infinite;
+}
+
+@keyframes aaaShimmerSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(240%); }
+}
+
+/* 4. Bottom-Right Floating Cards (SỰ KIỆN SẮP TỚI + TIN MỚI) */
+.aaa-floating-cards {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+}
+
+.aaa-float-card {
+  position: relative;
+  width: 252px;
+  padding: 15px 17px 14px;
+  background: rgba(10, 11, 14, 0.66);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% 100%,
+    14px 100%,
+    0 calc(100% - 14px)
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.aaa-float-card:hover {
+  transform: translateY(-3px);
+  background: rgba(14, 17, 24, 0.82);
+}
+
+.aaa-float-card.card-event:hover {
+  border-color: rgba(44, 230, 214, 0.55);
+}
+
+.aaa-float-card.card-news:hover {
+  border-color: rgba(255, 122, 24, 0.55);
+}
+
+.aaa-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aaa-card-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.aaa-card-kicker.cyan {
+  color: #2ce6d6;
+}
+
+.aaa-card-kicker.orange {
+  color: #ff7a18;
+}
+
+.aaa-card-date {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.65);
+}
+
+.aaa-card-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.aaa-card-desc {
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: rgba(226, 232, 240, 0.78);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.aaa-card-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  transition: color 0.18s ease;
+}
+
+.aaa-float-card.card-event:hover .aaa-card-foot {
+  color: #2ce6d6;
+}
+
+.aaa-float-card.card-news:hover .aaa-card-foot {
+  color: #ff7a18;
+}
+
+@media (max-width: 1120px) {
+  .aaa-main-stage {
+    padding: 18px 24px 22px;
+  }
+  .aaa-float-card {
+    width: 215px;
+    padding: 13px 14px;
+  }
+  .aaa-play-btn {
+    min-width: 204px;
+    height: 52px;
+    padding: 0 24px;
+    font-size: 15px;
+  }
+}

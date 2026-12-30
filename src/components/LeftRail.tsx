@@ -1,330 +1,377 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Download,
+  Bell,
+  BookOpen,
+  Calendar,
+  Globe,
   Home,
   LogOut,
+  MessageSquare,
   Newspaper,
   RefreshCw,
   Settings,
+  ShoppingBag,
+  User,
 } from "lucide-react";
-import type { Language, NavTab, UpdateProgress } from "@/types/launcher";
+import type {
+  Language,
+  NavTab,
+  NotificationItem,
+  UpdateProgress,
+} from "@/types/launcher";
 import { getTranslations } from "@/i18n/translations";
+import { openExternalUrl } from "@/services/tauriBridge";
 
 interface LeftRailProps {
   activeTab: NavTab;
   language: Language;
-  brandName?: string;
+  username?: string;
+  displayName?: string;
+  role?: string;
+  isGameRunning?: boolean;
+  notifications: NotificationItem[];
   updateProgress: UpdateProgress;
-  hasUpdateAvailable: boolean;
-  pendingVersionLabel?: string;
+  hasUpdateAvailable?: boolean;
+  discordUrl: string;
+  websiteUrl: string;
+  rulesUrl: string;
   onSelectTab: (tab: NavTab) => void;
-  onScrollToNews: () => void;
-  onScrollToTop: () => void;
+  onOpenEvents: () => void;
   onCheckUpdate: () => void;
-  onApplyUpdate: () => void;
+  onToggleLanguage: () => void;
+  onMarkNotificationsRead: () => void;
   onLogout?: () => void;
-}
-
-function parseSpeedAndSize(message: string): {
-  speedText: string | null;
-  sizeText: string | null;
-} {
-  const speedMatch = message.match(/(\d+(?:\.\d+)?\s*(?:MB|KB|GB)\/s)/i);
-  const sizeMatch = message.match(
-    /(\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?\s*(?:MB|GB))/i
-  );
-  return {
-    speedText: speedMatch ? speedMatch[1].toUpperCase() : null,
-    sizeText: sizeMatch ? sizeMatch[1] : null,
-  };
 }
 
 export function LeftRail({
   activeTab,
   language,
-  brandName,
+  username,
+  displayName,
+  role,
+  isGameRunning = false,
+  notifications,
   updateProgress,
-  hasUpdateAvailable,
-  pendingVersionLabel,
+  hasUpdateAvailable = false,
+  discordUrl,
+  websiteUrl,
+  rulesUrl,
   onSelectTab,
-  onScrollToNews,
-  onScrollToTop,
+  onOpenEvents,
   onCheckUpdate,
-  onApplyUpdate,
+  onToggleLanguage,
+  onMarkNotificationsRead,
   onLogout,
 }: LeftRailProps) {
   const t = getTranslations(language);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [hoverDownload, setHoverDownload] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [notifExpanded, setNotifExpanded] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
-  const isUpdating =
-    updateProgress.stage === "checking" ||
-    updateProgress.stage === "downloading" ||
-    updateProgress.stage === "verifying";
-  const isIndeterminate =
+  const isVi = language === "vi";
+  const unreadCount = notifications.filter((n) => n.unread).length;
+  const shownName = (displayName || username || "Player").trim();
+  const initial = shownName.charAt(0).toUpperCase();
+
+  const isDownloading = updateProgress.stage === "downloading";
+  const isVerifying =
     updateProgress.stage === "checking" || updateProgress.stage === "verifying";
+  const isUpdating = isDownloading || isVerifying;
+  const pct = Math.max(0, Math.min(100, Math.round(updateProgress.progress)));
 
-  const clampedPct = Math.max(0, Math.min(100, Math.round(updateProgress.progress)));
-  const { speedText, sizeText } = parseSpeedAndSize(updateProgress.message || "");
+  const ringRadius = 21;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = isVerifying
+    ? ringCircumference * 0.68
+    : ringCircumference * (1 - pct / 100);
 
-  // Close drawer when clicking outside
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setDrawerOpen(false);
+    if (!accountOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+        setNotifExpanded(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrawerOpen(false);
+      if (e.key === "Escape") {
+        setAccountOpen(false);
+        setNotifExpanded(false);
+      }
     };
-    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
-
-  // SVG rounded-square progress ring perimeter (58x58 box, rx=14, 54x54 path)
-  const ringPerimeter = 196;
-  const ringOffset = isIndeterminate
-    ? ringPerimeter * 0.68
-    : ringPerimeter * (1 - clampedPct / 100);
+  }, [accountOpen]);
 
   return (
-    <div
-      ref={containerRef}
-      className="riot-corner-left"
-      onMouseEnter={() => {
-        if (isUpdating) setHoverDownload(true);
-      }}
-      onMouseLeave={() => setHoverDownload(false)}
-    >
+    <aside className="aaa-sidebar" aria-label="DFive Navigation">
+      {/* Top: Exact DF Logo preserving aspect ratio + optional update ring */}
       <button
         type="button"
-        className={`riot-dfive-btn riot-has-tooltip-right ${drawerOpen ? "open" : ""} ${isUpdating ? "is-updating" : ""}`}
-        onClick={() => setDrawerOpen((prev) => !prev)}
-        aria-label={language === "vi" ? "Menu & Tiến trình tải" : "Menu & Downloads"}
-        data-tooltip={language === "vi" ? "Menu & Tiến trình tải" : "Menu & Downloads"}
+        className="aaa-sidebar-logo-btn"
+        onClick={() => onSelectTab("home")}
+        title="Dual Fate Roleplay"
+        aria-label="Dual Fate Roleplay Home"
       >
         {isUpdating && (
           <svg
-            className={`riot-dfive-ring ${isIndeterminate ? "indeterminate" : ""}`}
-            viewBox="0 0 58 58"
+            className={`aaa-logo-ring ${isVerifying ? "spin" : ""}`}
+            viewBox="0 0 48 48"
             aria-hidden="true"
           >
-            <rect
-              x="2"
-              y="2"
-              width="54"
-              height="54"
-              rx="14"
+            <circle
+              cx="24"
+              cy="24"
+              r={ringRadius}
               fill="none"
-              stroke="rgba(255, 255, 255, 0.16)"
+              stroke="rgba(255, 255, 255, 0.14)"
               strokeWidth="2.5"
             />
-            <rect
-              x="2"
-              y="2"
-              width="54"
-              height="54"
-              rx="14"
+            <circle
+              cx="24"
+              cy="24"
+              r={ringRadius}
               fill="none"
-              stroke="#FF7A00"
-              strokeWidth="2.8"
+              stroke="#FF7A18"
+              strokeWidth="2.5"
               strokeLinecap="round"
-              strokeDasharray={ringPerimeter}
-              strokeDashoffset={ringOffset}
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={ringDashOffset}
             />
           </svg>
         )}
         <img
-          src="/brand/dfive-brush-logo.png"
-          alt={brandName || "DFive"}
-          className="riot-dfive-logo-img"
+          src="/brand/df-sidebar-logo.png"
+          alt="DF"
+          className="aaa-sidebar-logo-img"
           draggable={false}
         />
-        {!isUpdating && hasUpdateAvailable && (
-          <span className="riot-dfive-update-dot" />
+        {hasUpdateAvailable && !isUpdating && (
+          <span className="aaa-logo-update-dot" aria-hidden="true" />
         )}
       </button>
 
-      {/* Hover quick download popover (like Riot Client top-left hover) */}
-      {!drawerOpen && hoverDownload && isUpdating && (
-        <div className="riot-download-hover-card">
-          <div className="riot-dl-head">
-            <span className="riot-dl-title">
-              {pendingVersionLabel || "DFive Client"}
-            </span>
-            <span className="riot-dl-pct">{clampedPct}%</span>
-          </div>
-          <div className="riot-dl-track">
-            <div
-              className={`riot-dl-fill ${isIndeterminate ? "indeterminate" : ""}`}
-              style={isIndeterminate ? undefined : { width: `${clampedPct}%` }}
-            />
-          </div>
-          <div className="riot-dl-meta">
-            <span>
-              {sizeText ||
-                updateProgress.message ||
-                (language === "vi" ? "Đang đồng bộ..." : "Syncing...")}
-            </span>
-            {speedText && <span className="riot-dl-speed">{speedText}</span>}
-          </div>
-        </div>
-      )}
+      {/* Middle: Minimalist AAA Navigation Icons */}
+      <nav className="aaa-sidebar-nav">
+        <button
+          type="button"
+          className={`aaa-nav-btn ${activeTab === "home" ? "active" : ""}`}
+          onClick={() => onSelectTab("home")}
+          data-tooltip={isVi ? "Trang chủ" : "Home"}
+          aria-label={isVi ? "Trang chủ" : "Home"}
+        >
+          <Home size={20} strokeWidth={2} />
+        </button>
 
-      {/* Slide-out Riot-style Drawer / Popover */}
-      {drawerOpen && (
-        <div className="riot-left-drawer" role="menu">
-          <div className="riot-drawer-brand-row">
-            <img
-              src="/brand/dfive-brush-logo.png"
-              alt="DFive"
-              className="riot-drawer-mini-logo"
-              draggable={false}
-            />
-            <div>
-              <div className="riot-drawer-brand-name">DUAL FATE</div>
-              <div className="riot-drawer-brand-sub">DFive Launcher</div>
-            </div>
-          </div>
+        <button
+          type="button"
+          className={`aaa-nav-btn ${activeTab === "updates" ? "active" : ""}`}
+          onClick={() => onSelectTab("updates")}
+          data-tooltip={isVi ? "Tin tức" : "News"}
+          aria-label={isVi ? "Tin tức" : "News"}
+        >
+          <Newspaper size={20} strokeWidth={2} />
+        </button>
 
-          <div className="riot-drawer-divider" />
+        <button
+          type="button"
+          className="aaa-nav-btn"
+          onClick={onOpenEvents}
+          data-tooltip={isVi ? "Sự kiện" : "Events"}
+          aria-label={isVi ? "Sự kiện" : "Events"}
+        >
+          <Calendar size={20} strokeWidth={2} />
+        </button>
 
-          <button
-            type="button"
-            className={`riot-drawer-item ${activeTab === "home" ? "active" : ""}`}
-            onClick={() => {
-              onSelectTab("home");
-              onScrollToTop();
-              setDrawerOpen(false);
-            }}
-          >
-            <Home size={16} />
-            <span>{t.nav.home}</span>
-          </button>
+        <button
+          type="button"
+          className="aaa-nav-btn"
+          onClick={() => void openExternalUrl(websiteUrl)}
+          data-tooltip={isVi ? "Cửa hàng" : "Store"}
+          aria-label={isVi ? "Cửa hàng" : "Store"}
+        >
+          <ShoppingBag size={20} strokeWidth={2} />
+        </button>
 
-          <button
-            type="button"
-            className={`riot-drawer-item ${activeTab === "updates" ? "active" : ""}`}
-            onClick={() => {
-              onSelectTab("home");
-              onScrollToNews();
-              setDrawerOpen(false);
-            }}
-          >
-            <Newspaper size={16} />
-            <span>{language === "vi" ? "Tin tức & Patch Notes" : "News & Patch Notes"}</span>
-          </button>
+        <button
+          type="button"
+          className="aaa-nav-btn"
+          onClick={() => void openExternalUrl(rulesUrl)}
+          data-tooltip={isVi ? "Luật server" : "Server Rules"}
+          aria-label={isVi ? "Luật server" : "Server Rules"}
+        >
+          <BookOpen size={20} strokeWidth={2} />
+        </button>
 
-          <button
-            type="button"
-            className={`riot-drawer-item ${activeTab === "settings" ? "active" : ""}`}
-            onClick={() => {
-              onSelectTab("settings");
-              setDrawerOpen(false);
-            }}
-          >
-            <Settings size={16} />
-            <span>{language === "vi" ? "Cài đặt" : "Settings"}</span>
-          </button>
+        <button
+          type="button"
+          className="aaa-nav-btn discord"
+          onClick={() => void openExternalUrl(discordUrl)}
+          data-tooltip="Discord"
+          aria-label="Discord"
+        >
+          <MessageSquare size={20} strokeWidth={2} />
+        </button>
+      </nav>
 
-          <button
-            type="button"
-            className="riot-drawer-item"
-            onClick={() => {
-              onCheckUpdate();
-              setDrawerOpen(false);
-            }}
-          >
-            <RefreshCw size={15} />
-            <span>
-              {language === "vi" ? "Kiểm tra bản cập nhật" : "Check for updates"}
-            </span>
-          </button>
+      {/* Bottom: Settings + User Avatar */}
+      <div className="aaa-sidebar-footer" ref={popoverRef}>
+        <button
+          type="button"
+          className={`aaa-nav-btn ${activeTab === "settings" ? "active" : ""}`}
+          onClick={() => onSelectTab("settings")}
+          data-tooltip={isVi ? "Cài đặt" : "Settings"}
+          aria-label={isVi ? "Cài đặt" : "Settings"}
+        >
+          <Settings size={20} strokeWidth={2} />
+        </button>
 
-          {(isUpdating || hasUpdateAvailable) && (
-            <>
-              <div className="riot-drawer-divider" />
-              <div className="riot-drawer-dl-box">
-                <div className="riot-dl-head">
-                  <span className="riot-dl-title">
-                    {isUpdating
-                      ? pendingVersionLabel ||
-                        (language === "vi" ? "Đang cập nhật DFive" : "Updating DFive")
-                      : language === "vi"
-                        ? `Có bản mới ${pendingVersionLabel || ""}`
-                        : `Update ready ${pendingVersionLabel || ""}`}
-                  </span>
-                  {isUpdating && <span className="riot-dl-pct">{clampedPct}%</span>}
+        <button
+          type="button"
+          className={`aaa-avatar-btn ${accountOpen ? "open" : ""}`}
+          onClick={() => setAccountOpen((prev) => !prev)}
+          data-tooltip={username || "Player"}
+          aria-label={isVi ? "Tài khoản" : "Account"}
+        >
+          {username ? (
+            <span className="aaa-avatar-initial">{initial}</span>
+          ) : (
+            <User size={18} />
+          )}
+          <span
+            className={`aaa-avatar-status ${isGameRunning ? "in-game" : ""}`}
+          />
+          {unreadCount > 0 && <span className="aaa-avatar-unread" />}
+        </button>
+
+        {accountOpen && (
+          <div className="aaa-account-popover" role="menu">
+            <div className="riot-account-head">
+              <div className="riot-account-avatar-sm">{initial}</div>
+              <div className="riot-account-meta">
+                <div className="riot-account-name">{shownName}</div>
+                <div className="riot-account-tag">
+                  @{username || "player"} · {(role || "Member").toUpperCase()}
                 </div>
+                <div
+                  className={`riot-account-live-pill ${isGameRunning ? "in-game" : ""}`}
+                >
+                  <span className="riot-account-live-dot" />
+                  <span>
+                    {isGameRunning
+                      ? isVi
+                        ? "Đang trong thành phố"
+                        : "In Dual Fate City"
+                      : isVi
+                        ? "Tài khoản đã xác thực"
+                        : "Verified DFive Account"}
+                  </span>
+                </div>
+              </div>
+            </div>
 
-                {isUpdating ? (
-                  <>
-                    <div className="riot-dl-track">
-                      <div
-                        className={`riot-dl-fill ${isIndeterminate ? "indeterminate" : ""}`}
-                        style={
-                          isIndeterminate ? undefined : { width: `${clampedPct}%` }
-                        }
-                      />
-                    </div>
-                    <div className="riot-dl-meta">
-                      <span>
-                        {sizeText ||
-                          updateProgress.message ||
-                          (language === "vi"
-                            ? "Đang xác thực dữ liệu..."
-                            : "Verifying files...")}
-                      </span>
-                      {speedText && (
-                        <span className="riot-dl-speed">{speedText}</span>
-                      )}
-                    </div>
-                  </>
-                ) : (
+            <div className="riot-drawer-divider" />
+
+            <button
+              type="button"
+              className="riot-drawer-item"
+              onClick={() => {
+                setAccountOpen(false);
+                onSelectTab("settings");
+              }}
+            >
+              <Settings size={15} />
+              <span>{t.nav.settings}</span>
+            </button>
+
+            <button
+              type="button"
+              className="riot-drawer-item"
+              onClick={() => {
+                setAccountOpen(false);
+                onCheckUpdate();
+              }}
+            >
+              <RefreshCw size={15} />
+              <span>{isVi ? "Kiểm tra cập nhật" : "Check for updates"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="riot-drawer-item"
+              onClick={onToggleLanguage}
+            >
+              <Globe size={15} />
+              <span>{isVi ? "Ngôn ngữ" : "Language"}</span>
+              <span className="riot-menu-badge">{language.toUpperCase()}</span>
+            </button>
+
+            <button
+              type="button"
+              className="riot-drawer-item"
+              onClick={() => setNotifExpanded((prev) => !prev)}
+            >
+              <Bell size={15} />
+              <span>{t.topbar.notifications}</span>
+              {unreadCount > 0 && (
+                <span className="riot-menu-badge accent">{unreadCount}</span>
+              )}
+            </button>
+
+            {notifExpanded && (
+              <div className="riot-inline-notifs">
+                {unreadCount > 0 && (
                   <button
                     type="button"
-                    className="riot-drawer-update-btn"
-                    onClick={() => {
-                      onApplyUpdate();
-                      setDrawerOpen(false);
-                    }}
+                    className="riot-mark-read-btn"
+                    onClick={onMarkNotificationsRead}
                   >
-                    <Download size={14} />
-                    <span>
-                      {language === "vi" ? "Cập nhật ngay" : "Update now"}
-                    </span>
+                    {t.topbar.markRead}
                   </button>
                 )}
+                {notifications.length === 0 ? (
+                  <div className="riot-notif-empty">
+                    {isVi ? "Không có thông báo mới" : "No new notifications"}
+                  </div>
+                ) : (
+                  notifications.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`riot-notif-row ${item.unread ? "unread" : ""}`}
+                    >
+                      <span className="riot-notif-msg">
+                        {isVi ? item.titleVi : item.titleEn}
+                      </span>
+                      <span className="riot-notif-time">{item.time}</span>
+                    </div>
+                  ))
+                )}
               </div>
-            </>
-          )}
+            )}
 
-          {onLogout && (
-            <>
-              <div className="riot-drawer-divider" />
-              <button
-                type="button"
-                className="riot-drawer-item danger"
-                onClick={() => {
-                  setDrawerOpen(false);
-                  onLogout();
-                }}
-              >
-                <LogOut size={16} />
-                <span>{language === "vi" ? "Đăng xuất" : "Sign out"}</span>
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </div>
+            {onLogout && (
+              <>
+                <div className="riot-drawer-divider" />
+                <button
+                  type="button"
+                  className="riot-drawer-item danger"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onLogout();
+                  }}
+                >
+                  <LogOut size={15} />
+                  <span>{isVi ? "Đăng xuất" : "Sign Out"}</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
   );
 }
